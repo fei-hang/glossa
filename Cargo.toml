@@ -1,0 +1,16 @@
+[package]
+name = "glossa"
+version = "0.1.0"
+edition = "2024"
+description = "用本地模型做翻译和词典查询的 Windows 桌面程序"
+license = "MIT"
+
+[dependencies]
+rune = { path = "../rune/crates/rune", features = ["native-file-dialog"] }
+# mistral.rs master（commit 3de766de0d2742f8362eef532d76f2be354bf9aa）含 hunyuan-dense 支持。
+# 启用 CUDA 以使用 NVIDIA GPU；仍不启用 cudnn、flash-attn、nccl、cutile、mkl 等额外 feature。
+mistralrs = { path = "../mistral.rs/mistralrs", features = ["cuda"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+toml = "0.9"
+# 纯 Rust 的 SQLite 实现：查离线词典用，不引入 C 代码构建。
+turso = { version = "0.9.0-pre.10", default-features = false }

@@ -1,0 +1,8 @@
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+# candle-kernels 在 Windows + CUDA 13.x 下构建 MoE 静态库时需要 MSVC 合规预处理器；
+# /utf-8 同时消除 CUDA 头文件在 CP936 下的 C4819 警告。
+NVCC_PREPEND_FLAGS = "-Xcompiler=/Zc:preprocessor -Xcompiler=/utf-8"

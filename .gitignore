@@ -1,0 +1,25 @@
+# Rust 构建产物
+/target/
+
+# 本地 CUDA Toolkit（约 2GB，按 agents.md 从项目内目录构建）
+/cuda-13.4.3/
+
+# 发布目录：可执行文件、CUDA 运行库、模型、词库都在这里，不进仓库
+/dist/
+
+# 编辑器与系统临时文件
+.vscode/
+.idea/
+*.swp
+*~
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# 构建、clippy 与测试的输出日志
+.clippy.log
+.test.log
+.build.log
+
+# 临时探针脚本
+.ptc-repl-*.js
