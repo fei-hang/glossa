@@ -1,14 +1,16 @@
 //! 离线词典：单词直接查 Open Dictionary 的 SQLite 词库，句子才交给模型。
 //!
 //! 词库是 Open Dictionary v2.0 的 `distribution_sqlite_v1` 打包（数据 CC BY-SA 4.0），
-//! 放在 `glossa.exe` 同级的 `openDictionary.sqlite`，只读打开，全程离线。
+//! 放在 `glossa.exe` 同级的 `dictionary\openDictionary.sqlite`，只读打开，全程离线。
 
 use std::path::{Path, PathBuf};
 
 use turso::{Builder, Connection};
 
-/// 词库文件名，放在 `glossa.exe` 同级目录。
+/// 词库文件名，放在 `glossa.exe` 同级的 `dictionary` 目录。
 pub const DATABASE_FILE_NAME: &str = "openDictionary.sqlite";
+/// 词库目录名，位于 `glossa.exe` 同级。
+const DATABASE_DIR_NAME: &str = "dictionary";
 /// 词库只收录英文词条；`entries_lookup_idx` 的第一列就是它，带上才能命中索引。
 const HEADWORD_LANGUAGE_CODE: &str = "en";
 
@@ -94,18 +96,19 @@ impl LookupError {
     pub fn message(&self) -> String {
         match self {
             Self::Missing(path) => format!(
-                "没有找到词典文件 {path}；请把 {DATABASE_FILE_NAME} 放到 glossa.exe 同级目录"
+                "没有找到词典文件 {path}；请把 {DATABASE_FILE_NAME} 放到 glossa.exe 同级的 {DATABASE_DIR_NAME} 目录"
             ),
             Self::Storage(reason) => format!("无法读取词典：{reason}"),
         }
     }
 }
 
-/// 词库文件路径：`glossa.exe` 同级的 `openDictionary.sqlite`。
+/// 词库文件路径：`glossa.exe` 同级的 `dictionary\openDictionary.sqlite`。
 pub fn database_path() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join(DATABASE_FILE_NAME)))
+    std::env::current_exe().ok().and_then(|exe| {
+        exe.parent()
+            .map(|dir| dir.join(DATABASE_DIR_NAME).join(DATABASE_FILE_NAME))
+    })
 }
 
 /// 判断输入是否该查词典：单个英文单词才查，句子和数字交给模型。
@@ -634,6 +637,22 @@ mod tests {
         let error = lookup_in(Path::new("definitely-absent.sqlite"), "knot").unwrap_err();
         assert!(matches!(error, LookupError::Missing(_)), "{error:?}");
         assert!(error.message().contains("openDictionary.sqlite"));
+        assert!(
+            error.message().contains("dictionary"),
+            "{}",
+            error.message()
+        );
+    }
+
+    #[test]
+    fn database_path_sits_under_the_dictionary_directory() {
+        let exe = std::env::current_exe().expect("current exe");
+        let expected = exe
+            .parent()
+            .expect("exe dir")
+            .join("dictionary")
+            .join(DATABASE_FILE_NAME);
+        assert_eq!(database_path().expect("database path"), expected);
     }
 
     #[test]

@@ -75,7 +75,7 @@ cargo test
 
 ## 打包
 
-产物在 `target/x86_64-pc-windows-msvc/release/glossa.exe`。复制到发布目录时一并带上 `cublas64_13.dll`、`cublasLt64_13.dll`、`curand64_10.dll`、`sherpa-onnx-c-api.dll`、`onnxruntime.dll`，并把 CUDA Toolkit 的 `LICENSE` 复制为 `CUDA-LICENSE.txt`；这五个 DLL 缺任一程序都无法启动。Kokoro 模型文件只在选择模型朗读时需要，默认放 exe 同目录。
+产物在 `target/x86_64-pc-windows-msvc/release/glossa.exe`。复制到发布目录时一并带上 `cublas64_13.dll`、`cublasLt64_13.dll`、`curand64_10.dll`、`sherpa-onnx-c-api.dll`、`onnxruntime.dll`，并把 CUDA Toolkit 的 `LICENSE` 复制为 `CUDA-LICENSE.txt`；这五个 DLL 缺任一程序都无法启动，且必须留在 exe 同目录。数据文件按用途分目录：GGUF 和 `modelConfig\` 放 `models\`，离线词典放 `dictionary\openDictionary.sqlite`，Kokoro 模型放 `tts\`。
 
 验收：把 exe 和 5 个必需运行库 DLL 放进没有 CUDA Toolkit 的空目录能直接运行，`dumpbin /dependents glossa.exe` 只额外列出 `sherpa-onnx-c-api.dll`（它再依赖 `onnxruntime.dll`）。
 

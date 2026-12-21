@@ -16,7 +16,9 @@ pub const DEFAULT_TRANSLATE_SHORTCUT: &str = "ctrl+alt+q";
 pub const PROMPT_FILE_NAME: &str = "translatePrompt.txt";
 
 const LOCATION_FILE_NAME: &str = "config-location.txt";
+const MODELS_DIR_NAME: &str = "models";
 const MODEL_CONFIG_DIR_NAME: &str = "modelConfig";
+const TTS_DIR_NAME: &str = "tts";
 const KEY_MODEL_FILE: &str = "model_file";
 const KEY_MODEL_RUNTIME: &str = "model_runtime";
 const KEY_MODEL_CONFIG_DIR: &str = "model_config_dir";
@@ -103,9 +105,9 @@ impl TtsEngine {
 /// 设置页里的各项设置。配置文件位置由 [`load_config_location`] 单独管理。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
-    /// GGUF 模型文件或存放 GGUF 的目录；默认是 `glossa.exe` 同级目录。
+    /// GGUF 模型文件或存放 GGUF 的目录；默认是 `glossa.exe` 同级的 `models` 目录。
     pub model_file: String,
-    /// 传给 mistral.rs 的模型配置文件夹；默认是 `glossa.exe` 同级的 `modelConfig`。
+    /// 传给 mistral.rs 的模型配置文件夹；默认是 `glossa.exe` 同级的 `models\modelConfig`。
     pub model_config_dir: String,
     /// 打开翻译窗口的全局快捷键，保存 Rune 的规范写法，例如 `ctrl+alt+t`。
     pub translate_shortcut: String,
@@ -115,12 +117,12 @@ pub struct Settings {
     pub auto_start: bool,
     /// 朗读使用 Windows 语音还是 Kokoro 模型。
     pub tts_engine: TtsEngine,
-    /// Kokoro 模型文件所在文件夹；默认是 `glossa.exe` 同级目录。
+    /// Kokoro 模型文件所在文件夹；默认是 `glossa.exe` 同级的 `tts` 目录。
     pub tts_model_dir: String,
 }
 
 impl Settings {
-    /// 当前生效的 TTS 模型文件夹；设置为空时回退到 exe 同目录。
+    /// 当前生效的 TTS 模型文件夹；设置为空时回退到 exe 同级的 `tts` 目录。
     pub fn tts_model_dir_path(&self) -> PathBuf {
         let text = self.tts_model_dir.trim();
         if text.is_empty() {
@@ -156,24 +158,29 @@ fn exe_dir() -> Option<PathBuf> {
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
 }
 
-/// 默认模型位置：`glossa.exe` 同级目录。
+/// 默认模型位置：`glossa.exe` 同级的 `models` 目录。
 pub fn default_model_file() -> String {
     exe_dir()
-        .map(|dir| dir.display().to_string())
+        .map(|dir| dir.join(MODELS_DIR_NAME).display().to_string())
         .unwrap_or_default()
 }
 
-/// 默认模型配置文件夹：`glossa.exe` 同级的 `modelConfig`。
+/// 默认模型配置文件夹：`glossa.exe` 同级的 `models\modelConfig`。
 pub fn default_model_config_dir() -> String {
     exe_dir()
-        .map(|dir| dir.join(MODEL_CONFIG_DIR_NAME).display().to_string())
+        .map(|dir| {
+            dir.join(MODELS_DIR_NAME)
+                .join(MODEL_CONFIG_DIR_NAME)
+                .display()
+                .to_string()
+        })
         .unwrap_or_default()
 }
 
-/// 默认 TTS 模型位置：`glossa.exe` 同级目录。
+/// 默认 TTS 模型位置：`glossa.exe` 同级的 `tts` 目录。
 pub fn default_tts_model_dir() -> String {
     exe_dir()
-        .map(|dir| dir.display().to_string())
+        .map(|dir| dir.join(TTS_DIR_NAME).display().to_string())
         .unwrap_or_default()
 }
 
@@ -476,15 +483,24 @@ mod tests {
     }
 
     #[test]
-    fn default_model_config_dir_sits_next_to_the_exe() {
+    fn default_paths_use_the_classified_directories() {
         let exe = std::env::current_exe().expect("current exe");
-        let expected = exe
-            .parent()
-            .expect("exe dir")
-            .join("modelConfig")
-            .display()
-            .to_string();
-        assert_eq!(default_model_config_dir(), expected);
+        let root = exe.parent().expect("exe dir");
+        assert_eq!(
+            default_model_file(),
+            root.join("models").display().to_string()
+        );
+        assert_eq!(
+            default_model_config_dir(),
+            root.join("models")
+                .join("modelConfig")
+                .display()
+                .to_string()
+        );
+        assert_eq!(
+            default_tts_model_dir(),
+            root.join("tts").display().to_string()
+        );
     }
 
     #[test]
@@ -556,7 +572,12 @@ mod tests {
         assert_eq!(TtsEngine::default(), TtsEngine::Windows);
         assert_eq!(TtsEngine::from_key("cloud"), None);
         let exe = std::env::current_exe().expect("current exe");
-        let expected = exe.parent().expect("exe dir").display().to_string();
+        let expected = exe
+            .parent()
+            .expect("exe dir")
+            .join("tts")
+            .display()
+            .to_string();
         assert_eq!(default_tts_model_dir(), expected);
     }
 

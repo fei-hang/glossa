@@ -6,11 +6,11 @@ Glossa 的全部设置都在 `glossa.exe` 同级的 `glossaConfig.toml` 里，�
 
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `model_file` | 字符串 | `glossa.exe` 所在目录 | GGUF 模型文件，或只含一个 GGUF 的目录。命令行修改时必须是已存在的 `.gguf`；目录里有多个 GGUF 会报错，要求直接指定文件 |
-| `model_config_dir` | 字符串 | 同级 `modelConfig` | 传给 mistral.rs 的模型配置目录。目录不存在会创建；为空时用 GGUF 内嵌的配置、tokenizer 和聊天模板；目录里有外部资产时优先用外部资产 |
+| `model_file` | 字符串 | 同级 `models` | GGUF 模型文件，或只含一个 GGUF 的目录。命令行修改时必须是已存在的 `.gguf`；目录里有多个 GGUF 会报错，要求直接指定文件 |
+| `model_config_dir` | 字符串 | 同级 `models\modelConfig` | 传给 mistral.rs 的模型配置目录。目录不存在会创建；为空时用 GGUF 内嵌的配置、tokenizer 和聊天模板；目录里有外部资产时优先用外部资产 |
 | `model_runtime` | 字符串 | `auto` | `auto` 先试 GPU，初始化失败回退 CPU；`cpu` 强制 CPU；`gpu` 强制 GPU，失败直接报错 |
 | `tts_engine` | 字符串 | `windows` | 朗读方案：`windows` 用 Windows 自带 SAPI 5；`model` 用 sherpa-onnx 加载 Kokoro-82M |
-| `tts_model_dir` | 字符串 | `glossa.exe` 所在目录 | Kokoro 模型文件所在文件夹。默认 exe 同目录；目录里需有 `model.onnx` 或 `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt` |
+| `tts_model_dir` | 字符串 | 同级 `tts` | Kokoro 模型文件所在文件夹。目录里需有 `model.onnx` 或 `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt` |
 | `translate_shortcut` | 字符串 | `ctrl+alt+q` | 打开翻译窗口的全局快捷键。需要至少一个修饰键，或为 `F1`–`F24` |
 | `auto_start` | 布尔值 | `false` | 开机自启；登录 Windows 后自动启动 Glossa |
 | `config_file` | 字符串 | 同级 `glossaConfig.toml` | 切换配置文件位置；切换时当前设置一起写到新位置 |
@@ -18,14 +18,43 @@ Glossa 的全部设置都在 `glossa.exe` 同级的 `glossaConfig.toml` 里，�
 ## 示例
 
 ```toml
-model_config_dir = 'D:\Tools\Glossa\modelConfig'
-model_file = 'D:\Tools\Glossa\Hy-MT3-1.8B-Q8_0.gguf'
+model_config_dir = 'D:\Tools\Glossa\models\modelConfig'
+model_file = 'D:\Tools\Glossa\models\Hy-MT3-1.8B-Q8_0.gguf'
 model_runtime = "auto"
 tts_engine = "model"
-tts_model_dir = 'D:\Tools\Glossa'
+tts_model_dir = 'D:\Tools\Glossa\tts'
 translate_shortcut = "ctrl+alt+q"
 auto_start = false
 ```
+
+## 发布目录结构
+
+```text
+Glossa\
+  glossa.exe
+  cublas64_13.dll
+  cublasLt64_13.dll
+  curand64_10.dll
+  sherpa-onnx-c-api.dll
+  onnxruntime.dll
+  glossaConfig.toml
+  translatePrompt.txt
+  models\
+    *.gguf
+    modelConfig\
+  dictionary\
+    openDictionary.sqlite
+  tts\
+    model.onnx / model.int8.onnx
+    voices.bin
+    tokens.txt
+    lexicon-us-en.txt
+    lexicon-zh.txt
+    dict\
+    date-zh.fst / phone-zh.fst / number-zh.fst
+```
+
+5 个 DLL 必须在 `glossa.exe` 同目录，这是 Windows 加载器的要求，不能移到子目录；其余数据文件按用途放在 `models\`、`dictionary\`、`tts\`。离线词典固定读取 `dictionary\openDictionary.sqlite`。
 
 ## 改配置文件位置
 
@@ -61,9 +90,9 @@ glossa.exe set auto_start=false
 设置页的「朗读方案」和命令行 `tts_engine` 共用同一项设置：
 
 - `windows`（默认）：用 Windows 自带 SAPI 5 朗读，不额外占用磁盘。
-- `model`：用 sherpa-onnx 加载 Kokoro-82M，模型文件和 `sherpa-onnx-c-api.dll`、`onnxruntime.dll` 放在 exe 同目录，或放到 `tts_model_dir` 指定的文件夹。
+- `model`：用 sherpa-onnx 加载 Kokoro-82M，模型文件默认放在 exe 同级的 `tts` 目录，也可用 `tts_model_dir` 指定其它文件夹；`sherpa-onnx-c-api.dll`、`onnxruntime.dll` 仍放在 exe 同目录。
 
-模型文件夹默认就是 `glossa.exe` 所在目录。需要包含：
+模型文件夹默认就是 `glossa.exe` 同级的 `tts` 目录。需要包含：
 
 ```text
 model.onnx（或 model.int8.onnx）
@@ -79,7 +108,7 @@ lexicon-zh.txt
 
 ```powershell
 glossa.exe set tts_engine=model
-glossa.exe set tts_model_dir="D:\Tools\Glossa"
+glossa.exe set tts_model_dir="D:\Tools\Glossa\tts"
 glossa.exe set tts_engine=windows
 ```
 
