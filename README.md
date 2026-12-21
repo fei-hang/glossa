@@ -19,7 +19,7 @@ Glossa 是一个 Windows 桌面翻译工具：自带本地 GGUF 模型和 8 万�
 | 在线翻译网页 / API | 文本离开本机，离线不可用 | 模型和词典都在本地，断网照常工作 |
 | 安装带模型的桌面软件 | 需要安装包、写注册表、依赖 WebView2 | 整个目录可直接拷贝运行，删掉目录即卸载 |
 | 用词典软件查词 | 只查词，不翻译整句 | 单个英文单词查离线词典，句子交给本地模型 |
-| 自己跑 llama.cpp | 要配环境、编译、管理量化文件 | 只带 `glossa.exe` 和 3 个 CUDA 运行库 DLL |
+| 自己跑 llama.cpp | 要配环境、编译、管理量化文件 | 只带 `glossa.exe` 和运行库 DLL，整个目录可拷贝 |
 
 ## 快速开始
 
@@ -28,6 +28,7 @@ Glossa 是一个 Windows 桌面翻译工具：自带本地 GGUF 模型和 8 万�
 1. 把发布目录整个拷贝到任意位置（例如 `D:\Tools\Glossa`）。
 2. 双击 `glossa.exe` 打开设置页，在「模型文件」里选择你的 GGUF 模型，在「模型配置文件夹」里选同级 `modelConfig`（留空则使用 GGUF 内嵌配置）。
 3. 按 `Ctrl + Alt + Q` 打开翻译窗口，输入中文或英文，按 Enter。
+4. 想用 Kokoro 模型朗读时，在设置页把「朗读方案」改成「Kokoro 模型」，并把模型文件放到 exe 同目录或「TTS 模型位置」指定的文件夹。
 
 ## 用法
 
@@ -37,8 +38,8 @@ Glossa 是一个 Windows 桌面翻译工具：自带本地 GGUF 模型和 8 万�
 | --- | --- |
 | `Ctrl + Alt + Q` | 打开翻译窗口（快捷键可在设置页改） |
 | 输入单个英文单词 | 查离线词典：音标、词性、中文释义、词形变化、近反义词 |
-| 点击词条右侧的喇叭 | 用 Windows 自带 TTS 朗读该单词（美式英语） |
-| 点击译文右侧的喇叭 | 朗读译文；中文用中文语音，英文用美式英语语音 |
+| 点击词条右侧的喇叭 | 朗读该单词（美式英语）；默认用 Windows 自带 TTS，也可在设置页切换为 Kokoro 模型 |
+| 点击译文右侧的喇叭 | 朗读译文；中文用中文语音，英文用美式英语语音；同样跟随「朗读方案」设置 |
 | 输入句子 | 交给本地模型翻译，自动判断中译英或英译中 |
 | 关闭主窗口 | 程序留在托盘，从托盘菜单重新打开或退出 |
 | 设置页打开「开机自启」 | 登录 Windows 后自动启动 Glossa；启动脚本放在用户启动文件夹，不写注册表 |
@@ -76,6 +77,8 @@ glossa.exe set list
 glossa.exe set model_runtime=cpu
 glossa.exe set translate_shortcut=ctrl+alt+q
 glossa.exe set auto_start=true
+glossa.exe set tts_engine=model
+glossa.exe set tts_model_dir="D:\Tools\Glossa"
 ```
 
 退出码：`0` 成功，`1` 运行失败（模型加载、推理、读配置出错），`2` 用法或取值错误。
@@ -89,6 +92,8 @@ glossa.exe set auto_start=true
 | `model_file` | 路径 | exe 同级目录 | GGUF 文件，或只含一个 GGUF 的目录 |
 | `model_config_dir` | 路径 | 同级 `modelConfig` | 外部配置目录；为空时用 GGUF 内嵌的配置、tokenizer 和聊天模板 |
 | `model_runtime` | `auto` / `cpu` / `gpu` | `auto` | `auto` 先试 GPU，失败回退 CPU |
+| `tts_engine` | `windows` / `model` | `windows` | 朗读方案：Windows 自带 TTS，或 sherpa-onnx 加载 Kokoro-82M |
+| `tts_model_dir` | 路径 | exe 同级目录 | Kokoro 模型文件所在文件夹；需含 `model.onnx`（或 `model.int8.onnx`）、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt` |
 | `translate_shortcut` | 快捷键 | `ctrl+alt+q` | 打开翻译窗口的全局快捷键 |
 | `auto_start` | `true` / `false` | `false` | 开机自启；登录 Windows 后自动启动 Glossa（用户启动文件夹里的 `Glossa.cmd`） |
 | `config_file` | 路径 | 同级 `glossaConfig.toml` | 切换配置文件位置，当前设置会一起写过去 |
@@ -101,10 +106,13 @@ glossa.exe set auto_start=true
 | --- | --- |
 | `glossa.exe` | 主程序，图形界面和命令行都在里面 |
 | `cublas64_13.dll`、`cublasLt64_13.dll`、`curand64_10.dll` | CUDA 运行库；三个缺一不可，缺任意一个程序直接起不来 |
+| `sherpa-onnx-c-api.dll`、`onnxruntime.dll` | sherpa-onnx 运行库；主程序链接了它们，缺任一程序无法启动 |
+| `model.onnx` / `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-*.txt`、`espeak-ng-data/`、`dict/` | Kokoro-82M 模型文件；默认放 exe 同目录，也可用 `tts_model_dir` 指定其它目录 |
 | `openDictionary.sqlite` | 离线词典（Open Dictionary v2.0，数据 CC BY-SA 4.0） |
 | `*.gguf` | 本地模型，需自备 |
 | `glossaConfig.toml`、`translatePrompt.txt` | 设置与提示词模板 |
 | `CUDA-LICENSE.txt` | CUDA 运行库的许可证 |
+| `SHERPA-ONNX-LICENSE.txt`、`ONNXRUNTIME-LICENSE.txt`、`KOKORO-LICENSE.txt` | TTS 运行库和模型的许可证 |
 
 ## 文档
 

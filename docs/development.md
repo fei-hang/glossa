@@ -6,10 +6,11 @@
 | --- | --- |
 | 界面 | [Rune](https://github.com/rune-rs/rune)（本地源码 `../rune/crates/rune`） |
 | 推理 | [mistral.rs](https://github.com/EricLBuehler/mistral.rs)（本地源码 `../mistral.rs/mistralrs`，启用 `cuda` feature） |
+| 朗读 | Windows SAPI 5（Rune `speech`）或 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) + Kokoro-82M；模型生成的音频用 `rodio` 播放 |
 | 词典 | [turso](https://github.com/tursodatabase/turso)（纯 Rust SQLite 实现） |
 | 异步 | `tokio`（`rt-multi-thread`） |
 
-主 crate 顶部是 `#![forbid(unsafe_code)]`。唯一的第三方原生构建是 mistral.rs 的 CUDA 内核。
+主 crate 顶部是 `#![forbid(unsafe_code)]`。第三方原生构建只有 mistral.rs 的 CUDA 内核；Kokoro 朗读使用 sherpa-onnx 的预编译共享库，不在本仓库编译 C/C++。
 
 ## 目录
 
@@ -24,6 +25,7 @@ src/
   dictionary.rs      离线词典查询
   settings.rs        配置文件读写
   shortcut.rs        全局快捷键解析与校验
+  speech/            朗读：Windows SAPI 与 Kokoro 模型两种后端
   tray.rs            托盘图标与菜单
   ui/                界面：主题、标题栏、设置页、翻译窗口、词典面板
 build.rs             把 16–256px 图标写成 Win32 资源嵌进 exe
@@ -57,6 +59,8 @@ cargo build --release --target x86_64-pc-windows-msvc
 
 不要用 CUDA 13.5：`cudarc` 0.19.10 最高支持 13.4。
 
+`sherpa-onnx` 依赖默认会下载对应平台的预编译库；网络不可用时，可设置 `SHERPA_ONNX_LIB_DIR` 指向含 `sherpa-onnx-c-api.lib`、`onnxruntime.lib` 和对应 DLL 的目录。Windows 共享库模式构建后，`sherpa-onnx-c-api.dll` 与 `onnxruntime.dll` 需要和 `glossa.exe` 放在同一目录。
+
 ## 测试
 
 ```powershell
@@ -67,11 +71,13 @@ cargo test
 
 `cargo fmt --all` 会因 `../rune` 缺文件失败，只能按 package 格式化。
 
+使用本地 sherpa-onnx 共享库时，发布目录把 `sherpa-onnx-c-api.dll`、`onnxruntime.dll` 直接放在 `glossa.exe` 旁边。Windows 11 的 `C:\Windows\System32\onnxruntime.dll` 是 1.17，比 sherpa-onnx 2.0.4 需要的 1.28 旧，会报 `The requested API version [28] is not available`；因为系统目录优先于 `PATH`，跑 `--ignored` 的 Kokoro 测试时要把 1.28 的两个 DLL 复制到测试可执行文件所在目录（`cargo test` 输出里 `Running unittests` 的路径）。
+
 ## 打包
 
-产物在 `target/x86_64-pc-windows-msvc/release/glossa.exe`。复制到发布目录时一并带上 `cublas64_13.dll`、`cublasLt64_13.dll`、`curand64_10.dll`，并把 CUDA Toolkit 的 `LICENSE` 复制为 `CUDA-LICENSE.txt`。
+产物在 `target/x86_64-pc-windows-msvc/release/glossa.exe`。复制到发布目录时一并带上 `cublas64_13.dll`、`cublasLt64_13.dll`、`curand64_10.dll`、`sherpa-onnx-c-api.dll`、`onnxruntime.dll`，并把 CUDA Toolkit 的 `LICENSE` 复制为 `CUDA-LICENSE.txt`；这五个 DLL 缺任一程序都无法启动。Kokoro 模型文件只在选择模型朗读时需要，默认放 exe 同目录。
 
-验收：把 exe 和运行库 DLL 放进没有 CUDA Toolkit 的空目录能直接运行，`dumpbin /dependents glossa.exe` 不出现额外的非系统依赖。
+验收：把 exe 和 5 个必需运行库 DLL 放进没有 CUDA Toolkit 的空目录能直接运行，`dumpbin /dependents glossa.exe` 只额外列出 `sherpa-onnx-c-api.dll`（它再依赖 `onnxruntime.dll`）。
 
 ## 代码约定
 

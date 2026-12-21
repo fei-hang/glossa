@@ -40,6 +40,8 @@ glossa.exe set list
 glossa.exe set model_runtime=cpu
 glossa.exe set translate_shortcut=ctrl+alt+q
 glossa.exe set auto_start=true
+glossa.exe set tts_engine=model
+glossa.exe set tts_model_dir="D:\Tools\Glossa"
 glossa.exe set model_file="D:\models\model.gguf"
 glossa.exe set model_config_dir="D:\models\modelConfig"
 glossa.exe set config_file="D:\cfg\glossaConfig.toml"
@@ -52,6 +54,8 @@ glossa.exe set config_file="D:\cfg\glossaConfig.toml"
   model_file = D:\models\model.gguf  # 模型文件
   model_config_dir = D:\models\modelConfig  # 模型配置文件夹
   model_runtime = cpu  # 运行模型
+  tts_engine = model  # 朗读方案
+  tts_model_dir = D:\Tools\Glossa  # TTS 模型位置
   translate_shortcut = ctrl+f  # 打开翻译窗口快捷键
   auto_start = false  # 开机自启
   config_file = D:\cfg\glossaConfig.toml  # 配置文件位置
@@ -62,6 +66,8 @@ glossa.exe set config_file="D:\cfg\glossaConfig.toml"
 | `model_file` | GGUF 文件或只含一个 GGUF 的目录；必须存在 |
 | `model_config_dir` | 模型配置文件夹；不存在会创建，为空时使用 GGUF 内嵌配置 |
 | `model_runtime` | `auto`、`cpu` 或 `gpu`；`auto` 优先 GPU 并在失败时回退 CPU，`cpu` 强制 CPU，`gpu` 强制 GPU |
+| `tts_engine` | `windows` 或 `model`；默认 `windows` 用系统 SAPI，`model` 用 sherpa-onnx 加载 Kokoro-82M |
+| `tts_model_dir` | Kokoro 模型文件夹，默认是 exe 同目录；必须已存在，并含 `model.onnx`（或 `model.int8.onnx`）、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt` |
 | `translate_shortcut` | 全局快捷键，例如 `ctrl+alt+q`；需要修饰键或为 F1–F24 |
 | `auto_start` | `true` 或 `false`；开启后在当前用户启动文件夹放置 `Glossa.cmd`，登录 Windows 后自动启动 Glossa，不写注册表 |
 | `config_file` | 切换当前 `glossaConfig.toml` 的位置，并把当前设置保存到新位置 |

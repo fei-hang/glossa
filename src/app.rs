@@ -11,7 +11,7 @@ use rune::{
 use crate::autostart;
 use crate::dictionary::{self};
 use crate::model::{self, Direction, TranslateJob};
-use crate::settings::{self, ModelRuntime, Settings};
+use crate::settings::{self, ModelRuntime, Settings, TtsEngine};
 use crate::shortcut::{self, HotkeyState, ShortcutInput};
 
 /// 设置窗口的全部状态；`view` 只读它，副作用都在这里的方法和事件处理函数里。
@@ -278,6 +278,26 @@ impl State {
         self.settings.model_runtime = runtime;
         let success = format!("运行模型方式已保存：{}", runtime.label());
         self.save_with_status(&success);
+    }
+
+    /// 设置页“朗读方案”选择后调用。
+    pub fn set_tts_engine(&mut self, engine: TtsEngine) {
+        if engine == self.settings.tts_engine {
+            return;
+        }
+        self.settings.tts_engine = engine;
+        let success = format!("朗读方案已保存：{}", engine.label());
+        self.save_with_status(&success);
+    }
+
+    /// 设置页选择 TTS 模型文件夹后调用；下次朗读时按新目录加载模型。
+    pub fn set_tts_model_dir(&mut self, path: &Path) {
+        let text = path.display().to_string();
+        if text == self.settings.tts_model_dir {
+            return;
+        }
+        self.settings.tts_model_dir = text;
+        self.save_with_status("TTS 模型位置已保存，下次朗读时生效");
     }
 
     /// 设置页“开机自启”开关切换后调用：先写/删启动脚本，再保存配置。
@@ -634,17 +654,35 @@ fn runtime_picked(state: &mut State, picked: Option<&str>, tx: &mut Tx) {
     }
 }
 
+/// 设置页“朗读方案”选择框：用系统原生弹出菜单显示 Windows 语音 / Kokoro 模型。
+pub fn open_tts_engine_menu(state: &mut State, tx: &mut Tx) {
+    let menu = rune::PopupMenu::picker(
+        TtsEngine::ALL.map(|engine| (engine.key(), engine.label())),
+        state.settings.tts_engine.key(),
+    );
+    tx.popup_menu(menu, "tts-engine-select", tts_engine_picked);
+}
+
+fn tts_engine_picked(state: &mut State, picked: Option<&str>, tx: &mut Tx) {
+    if let Some(engine) = picked.and_then(TtsEngine::from_key) {
+        state.set_tts_engine(engine);
+        tx.instant();
+    }
+}
+
 /// 翻译窗口输入框回车触发；界面不再有“翻译”按钮。
 pub fn start_translate(state: &mut State, _tx: &mut Tx) {
     begin_translate(state);
 }
 
-/// 朗读按钮：用 Windows 自带 TTS 读一段文本，语言由调用方指定。
+/// 朗读按钮：用设置中选择的方案读一段文本，语言由调用方指定。
 pub fn speak_text(state: &mut State, text: &str, language: &str, tx: &mut Tx) {
     state.speech_error = None;
     crate::speech::speak(
         text.to_owned(),
         language.to_owned(),
+        state.settings.tts_engine,
+        state.settings.tts_model_dir_path(),
         state.app_handle.clone(),
     );
     tx.instant();
@@ -995,6 +1033,22 @@ pub fn choose_model_config_folder(state: &mut State, tx: &mut Tx) {
     });
 }
 
+/// “选择目录…”：TTS 模型文件夹，默认是 exe 同目录。
+pub fn choose_tts_model_folder(state: &mut State, tx: &mut Tx) {
+    let options = FileDialogOptions {
+        title: "选择 TTS 模型文件夹".to_owned(),
+        directory: dialog_start_dir(&state.settings.tts_model_dir),
+        add_to_recent: false,
+        ..Default::default()
+    };
+    tx.open_folder(options, |state: &mut State, result, tx| {
+        if let Some(path) = dialog_path(result, "TTS 模型文件夹选择", state) {
+            state.set_tts_model_dir(&path);
+        }
+        tx.instant();
+    });
+}
+
 /// “更改位置…”：用保存对话框选一个新的配置文件位置。
 pub fn choose_config_file(state: &mut State, tx: &mut Tx) {
     let current = state.config_file.clone();
@@ -1191,6 +1245,35 @@ mod tests {
         );
         let reloaded = settings::load(&config_file).expect("reload settings");
         assert_eq!(reloaded.model_config_dir, target.display().to_string());
+    }
+
+    #[test]
+    fn tts_engine_change_is_saved_and_reloaded() {
+        let dir = TempDir::new("tts-engine-setting");
+        let config_file = dir.path().join("glossaConfig.toml");
+        let mut state = state_for_test(config_file.clone());
+        state.set_tts_engine(TtsEngine::Model);
+        assert_eq!(
+            state.status,
+            Status::Info("朗读方案已保存：Kokoro 模型".to_owned())
+        );
+        let reloaded = settings::load(&config_file).expect("reload settings");
+        assert_eq!(reloaded.tts_engine, TtsEngine::Model);
+    }
+
+    #[test]
+    fn tts_model_dir_change_is_saved_and_reloaded() {
+        let dir = TempDir::new("tts-model-dir-setting");
+        let config_file = dir.path().join("glossaConfig.toml");
+        let target = dir.path().join("kokoro");
+        let mut state = state_for_test(config_file.clone());
+        state.set_tts_model_dir(&target);
+        assert_eq!(
+            state.status,
+            Status::Info("TTS 模型位置已保存，下次朗读时生效".to_owned())
+        );
+        let reloaded = settings::load(&config_file).expect("reload settings");
+        assert_eq!(reloaded.tts_model_dir, target.display().to_string());
     }
 
     #[test]

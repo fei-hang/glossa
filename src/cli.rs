@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::autostart;
 use crate::model::{self, TranslateJob};
-use crate::settings::{self, ModelRuntime, Settings};
+use crate::settings::{self, ModelRuntime, Settings, TtsEngine};
 use crate::shortcut;
 
 const EXIT_OK: u8 = 0;
@@ -14,8 +14,7 @@ const EXIT_FAILURE: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 
 const SETTING_GROUP_GENERAL: &str = "常规";
-const SETTING_KEYS: &str =
-    "model_file、model_config_dir、model_runtime、translate_shortcut、auto_start、config_file";
+const SETTING_KEYS: &str = "model_file、model_config_dir、model_runtime、tts_engine、tts_model_dir、translate_shortcut、auto_start、config_file";
 
 const HELP: &str = "\
 Glossa 命令行（本地翻译）
@@ -32,6 +31,8 @@ Glossa 命令行（本地翻译）
   model_file           模型 GGUF 文件或目录
   model_config_dir     模型配置文件夹
   model_runtime        运行设备：auto、cpu 或 gpu
+  tts_engine           朗读方案：windows 或 model
+  tts_model_dir        Kokoro TTS 模型文件夹，默认是 exe 同目录
   translate_shortcut   全局快捷键，例如 ctrl+alt+q
   auto_start           开机自启：true 或 false
   config_file          Glossa 配置文件位置
@@ -269,6 +270,22 @@ fn validate_setting(
             })?;
             settings.model_runtime = runtime;
         }
+        "tts_engine" => {
+            let engine = TtsEngine::from_key(&value.to_ascii_lowercase()).ok_or_else(|| {
+                CliError::Usage("字段 tts_engine 必须是 windows 或 model".to_owned())
+            })?;
+            settings.tts_engine = engine;
+        }
+        "tts_model_dir" => {
+            let path = absolute_path(value)?;
+            if !path.is_dir() {
+                return Err(CliError::Usage(format!(
+                    "TTS 模型文件夹不存在：{}",
+                    path.display()
+                )));
+            }
+            settings.tts_model_dir = path.display().to_string();
+        }
         "translate_shortcut" => {
             let chord = shortcut::parse(value)
                 .map_err(|error| CliError::Usage(format!("快捷键无效：{error}")))?;
@@ -321,6 +338,8 @@ fn setting_value(settings: &Settings, key: &str) -> Result<String, CliError> {
         "model_file" => Ok(settings.model_file.clone()),
         "model_config_dir" => Ok(settings.model_config_dir.clone()),
         "model_runtime" => Ok(settings.model_runtime.key().to_owned()),
+        "tts_engine" => Ok(settings.tts_engine.key().to_owned()),
+        "tts_model_dir" => Ok(settings.tts_model_dir.clone()),
         "translate_shortcut" => Ok(settings.translate_shortcut.clone()),
         "auto_start" => Ok(settings.auto_start.to_string()),
         _ => Err(CliError::Failure(format!("内部错误：未知设置键 {key}"))),
@@ -343,6 +362,18 @@ fn render_settings_list(settings: &Settings, config_file: &Path) -> String {
         "model_runtime",
         settings.model_runtime.key(),
         "运行模型",
+    );
+    push_setting(
+        &mut text,
+        "tts_engine",
+        settings.tts_engine.key(),
+        "朗读方案",
+    );
+    push_setting(
+        &mut text,
+        "tts_model_dir",
+        &settings.tts_model_dir,
+        "TTS 模型位置",
     );
     push_setting(
         &mut text,
@@ -383,6 +414,8 @@ mod tests {
             translate_shortcut: "ctrl+alt+t".to_owned(),
             model_runtime: ModelRuntime::Cpu,
             auto_start: false,
+            tts_engine: TtsEngine::Model,
+            tts_model_dir: "D:\\models\\kokoro".to_owned(),
         }
     }
 
@@ -425,6 +458,11 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("  model_runtime = cpu  # 运行模型"), "{text}");
+        assert!(text.contains("  tts_engine = model  # 朗读方案"), "{text}");
+        assert!(
+            text.contains("  tts_model_dir = D:\\models\\kokoro  # TTS 模型位置"),
+            "{text}"
+        );
         assert!(
             text.contains("  translate_shortcut = ctrl+alt+t  # 打开翻译窗口快捷键"),
             "{text}"
@@ -457,6 +495,15 @@ mod tests {
         assert_eq!(settings.model_config_dir, config_dir.display().to_string());
         validate_setting(&mut settings, "model_runtime", "CPU").expect("runtime");
         assert_eq!(settings.model_runtime, ModelRuntime::Cpu);
+        validate_setting(&mut settings, "tts_engine", "MODEL").expect("tts engine");
+        assert_eq!(settings.tts_engine, TtsEngine::Model);
+        validate_setting(
+            &mut settings,
+            "tts_model_dir",
+            &temp.path().display().to_string(),
+        )
+        .expect("tts model dir");
+        assert_eq!(settings.tts_model_dir, temp.path().display().to_string());
         validate_setting(&mut settings, "translate_shortcut", "Ctrl+F").expect("shortcut");
         assert_eq!(settings.translate_shortcut, "ctrl+f");
         validate_setting(&mut settings, "auto_start", "TRUE").expect("auto start");
@@ -471,6 +518,15 @@ mod tests {
         let mut settings = Settings::default();
         assert!(validate_setting(&mut settings, "unknown", "x").is_err());
         assert!(validate_setting(&mut settings, "model_runtime", "tpu").is_err());
+        assert!(validate_setting(&mut settings, "tts_engine", "cloud").is_err());
+        assert!(
+            validate_setting(
+                &mut settings,
+                "tts_model_dir",
+                &temp.path().join("missing-tts").display().to_string()
+            )
+            .is_err()
+        );
         assert!(validate_setting(&mut settings, "translate_shortcut", "ctrl+alt+q+x").is_err());
         assert!(validate_setting(&mut settings, "auto_start", "maybe").is_err());
         let missing = temp.path().join("missing.gguf");

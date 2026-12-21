@@ -22,6 +22,8 @@ const KEY_MODEL_RUNTIME: &str = "model_runtime";
 const KEY_MODEL_CONFIG_DIR: &str = "model_config_dir";
 const KEY_TRANSLATE_SHORTCUT: &str = "translate_shortcut";
 const KEY_AUTO_START: &str = "auto_start";
+const KEY_TTS_ENGINE: &str = "tts_engine";
+const KEY_TTS_MODEL_DIR: &str = "tts_model_dir";
 
 /// 运行模型使用的计算设备。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,6 +64,42 @@ impl ModelRuntime {
     }
 }
 
+/// 朗读单词和译文使用的方案。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TtsEngine {
+    /// Windows 自带的 SAPI 5 语音。
+    #[default]
+    Windows,
+    /// 本地 sherpa-onnx 加载 Kokoro-82M 模型合成语音。
+    Model,
+}
+
+impl TtsEngine {
+    pub const ALL: [Self; 2] = [Self::Windows, Self::Model];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::Model => "model",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Windows => "Windows 语音",
+            Self::Model => "Kokoro 模型",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "windows" => Some(Self::Windows),
+            "model" => Some(Self::Model),
+            _ => None,
+        }
+    }
+}
+
 /// 设置页里的各项设置。配置文件位置由 [`load_config_location`] 单独管理。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -75,6 +113,27 @@ pub struct Settings {
     pub model_runtime: ModelRuntime,
     /// 登录 Windows 后是否自动启动 Glossa。
     pub auto_start: bool,
+    /// 朗读使用 Windows 语音还是 Kokoro 模型。
+    pub tts_engine: TtsEngine,
+    /// Kokoro 模型文件所在文件夹；默认是 `glossa.exe` 同级目录。
+    pub tts_model_dir: String,
+}
+
+impl Settings {
+    /// 当前生效的 TTS 模型文件夹；设置为空时回退到 exe 同目录。
+    pub fn tts_model_dir_path(&self) -> PathBuf {
+        let text = self.tts_model_dir.trim();
+        if text.is_empty() {
+            PathBuf::from(default_tts_model_dir())
+        } else {
+            let path = PathBuf::from(text);
+            if path.is_absolute() {
+                path
+            } else {
+                exe_dir().map(|dir| dir.join(&path)).unwrap_or(path)
+            }
+        }
+    }
 }
 
 impl Default for Settings {
@@ -85,6 +144,8 @@ impl Default for Settings {
             translate_shortcut: DEFAULT_TRANSLATE_SHORTCUT.to_owned(),
             model_runtime: ModelRuntime::Auto,
             auto_start: false,
+            tts_engine: TtsEngine::Windows,
+            tts_model_dir: default_tts_model_dir(),
         }
     }
 }
@@ -106,6 +167,13 @@ pub fn default_model_file() -> String {
 pub fn default_model_config_dir() -> String {
     exe_dir()
         .map(|dir| dir.join(MODEL_CONFIG_DIR_NAME).display().to_string())
+        .unwrap_or_default()
+}
+
+/// 默认 TTS 模型位置：`glossa.exe` 同级目录。
+pub fn default_tts_model_dir() -> String {
+    exe_dir()
+        .map(|dir| dir.display().to_string())
         .unwrap_or_default()
 }
 
@@ -257,6 +325,29 @@ pub fn load(path: &Path) -> Result<Settings, SettingsError> {
                     ));
                 }
             },
+            KEY_TTS_ENGINE => match value {
+                Value::String(text) => match TtsEngine::from_key(&text) {
+                    Some(engine) => settings.tts_engine = engine,
+                    None => {
+                        return Err(invalid(
+                            path,
+                            format!("字段 {KEY_TTS_ENGINE} 必须是 windows 或 model"),
+                        ));
+                    }
+                },
+                _ => {
+                    return Err(invalid(path, format!("字段 {KEY_TTS_ENGINE} 必须是字符串")));
+                }
+            },
+            KEY_TTS_MODEL_DIR => match value {
+                Value::String(text) => settings.tts_model_dir = text,
+                _ => {
+                    return Err(invalid(
+                        path,
+                        format!("字段 {KEY_TTS_MODEL_DIR} 必须是字符串"),
+                    ));
+                }
+            },
             _ => {}
         }
     }
@@ -285,6 +376,14 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     table.insert(
         KEY_AUTO_START.to_owned(),
         Value::Boolean(settings.auto_start),
+    );
+    table.insert(
+        KEY_TTS_ENGINE.to_owned(),
+        Value::String(settings.tts_engine.key().to_owned()),
+    );
+    table.insert(
+        KEY_TTS_MODEL_DIR.to_owned(),
+        Value::String(settings.tts_model_dir.clone()),
     );
     let mut text =
         toml::to_string_pretty(&table).map_err(|error| invalid(path, error.to_string()))?;
@@ -340,6 +439,8 @@ mod tests {
             translate_shortcut: "ctrl+alt+t".to_owned(),
             model_runtime: ModelRuntime::Cpu,
             auto_start: true,
+            tts_engine: TtsEngine::Model,
+            tts_model_dir: "D:\\models\\kokoro".to_owned(),
         }
     }
 
@@ -355,6 +456,8 @@ mod tests {
         assert!(text.contains("translate_shortcut = "), "{text}");
         assert!(text.contains("model_runtime = \"cpu\""), "{text}");
         assert!(text.contains("auto_start = true"), "{text}");
+        assert!(text.contains("tts_engine = \"model\""), "{text}");
+        assert!(text.contains("tts_model_dir = "), "{text}");
     }
 
     #[test]
@@ -418,6 +521,20 @@ mod tests {
             load(&bad_auto_start),
             Err(SettingsError::Invalid { .. })
         ));
+
+        let bad_tts_engine = dir.path().join("bad-tts-engine.toml");
+        fs::write(&bad_tts_engine, "tts_engine = \"cloud\"").expect("write");
+        assert!(matches!(
+            load(&bad_tts_engine),
+            Err(SettingsError::Invalid { .. })
+        ));
+
+        let bad_tts_dir = dir.path().join("bad-tts-dir.toml");
+        fs::write(&bad_tts_dir, "tts_model_dir = 42").expect("write");
+        assert!(matches!(
+            load(&bad_tts_dir),
+            Err(SettingsError::Invalid { .. })
+        ));
     }
 
     #[test]
@@ -428,6 +545,19 @@ mod tests {
         }
         assert_eq!(ModelRuntime::default(), ModelRuntime::Auto);
         assert_eq!(ModelRuntime::from_key("tpu"), None);
+    }
+
+    #[test]
+    fn tts_engine_keys_and_default_model_dir() {
+        for engine in TtsEngine::ALL {
+            assert_eq!(TtsEngine::from_key(engine.key()), Some(engine));
+            assert!(!engine.label().is_empty());
+        }
+        assert_eq!(TtsEngine::default(), TtsEngine::Windows);
+        assert_eq!(TtsEngine::from_key("cloud"), None);
+        let exe = std::env::current_exe().expect("current exe");
+        let expected = exe.parent().expect("exe dir").display().to_string();
+        assert_eq!(default_tts_model_dir(), expected);
     }
 
     #[test]

@@ -2,16 +2,18 @@
 
 ## 双击没反应，或进程一闪就退出
 
-先确认三个 CUDA 运行库和 `glossa.exe` 在同一目录：
+先确认三个 CUDA 运行库、两个 sherpa-onnx 运行库和 `glossa.exe` 在同一目录：
 
 ```text
 glossa.exe
 cublas64_13.dll
 cublasLt64_13.dll
 curand64_10.dll
+sherpa-onnx-c-api.dll
+onnxruntime.dll
 ```
 
-缺其中任意一个，Windows 会在加载阶段直接终止进程，不会弹出任何提示。这三个是全部必需项，`cudart64_13.dll` 不需要，多放也无用。
+缺其中任意一个，Windows 会在加载阶段直接终止进程，不会弹出任何提示。这五个是全部必需项，`cudart64_13.dll` 不需要，多放也无用。
 
 用命令行验证程序本身是否完好：
 
@@ -54,6 +56,16 @@ glossa.exe set model_runtime=gpu
 ```
 
 词库里没有的单词会自动回退到模型翻译，不需要再按一次 Enter。
+
+## 朗读没有声音或报错
+
+| 提示 | 处理 |
+| --- | --- |
+| 未找到 en-US / zh-CN 语音 | 当前是 Windows 方案，在 Windows 设置里安装对应语音，或改用 Kokoro 模型方案 |
+| 找不到 TTS 模型文件夹 | 在设置页「TTS 模型位置」选择正确目录，或把模型文件放到 exe 同目录 |
+| TTS 模型文件夹 … 缺少文件 | 补齐 `model.onnx` 或 `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt` |
+| 无法加载 Kokoro 模型 | 确认 `sherpa-onnx-c-api.dll`、`onnxruntime.dll` 与 `glossa.exe` 同目录，模型文件完整 |
+| 无法打开音频输出设备 | 检查 Windows 默认播放设备是否可用，然后重试 |
 
 ## 命令行报错
 

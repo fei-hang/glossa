@@ -9,6 +9,8 @@ Glossa 的全部设置都在 `glossa.exe` 同级的 `glossaConfig.toml` 里，�
 | `model_file` | 字符串 | `glossa.exe` 所在目录 | GGUF 模型文件，或只含一个 GGUF 的目录。命令行修改时必须是已存在的 `.gguf`；目录里有多个 GGUF 会报错，要求直接指定文件 |
 | `model_config_dir` | 字符串 | 同级 `modelConfig` | 传给 mistral.rs 的模型配置目录。目录不存在会创建；为空时用 GGUF 内嵌的配置、tokenizer 和聊天模板；目录里有外部资产时优先用外部资产 |
 | `model_runtime` | 字符串 | `auto` | `auto` 先试 GPU，初始化失败回退 CPU；`cpu` 强制 CPU；`gpu` 强制 GPU，失败直接报错 |
+| `tts_engine` | 字符串 | `windows` | 朗读方案：`windows` 用 Windows 自带 SAPI 5；`model` 用 sherpa-onnx 加载 Kokoro-82M |
+| `tts_model_dir` | 字符串 | `glossa.exe` 所在目录 | Kokoro 模型文件所在文件夹。默认 exe 同目录；目录里需有 `model.onnx` 或 `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt` |
 | `translate_shortcut` | 字符串 | `ctrl+alt+q` | 打开翻译窗口的全局快捷键。需要至少一个修饰键，或为 `F1`–`F24` |
 | `auto_start` | 布尔值 | `false` | 开机自启；登录 Windows 后自动启动 Glossa |
 | `config_file` | 字符串 | 同级 `glossaConfig.toml` | 切换配置文件位置；切换时当前设置一起写到新位置 |
@@ -19,6 +21,8 @@ Glossa 的全部设置都在 `glossa.exe` 同级的 `glossaConfig.toml` 里，�
 model_config_dir = 'D:\Tools\Glossa\modelConfig'
 model_file = 'D:\Tools\Glossa\Hy-MT3-1.8B-Q8_0.gguf'
 model_runtime = "auto"
+tts_engine = "model"
+tts_model_dir = 'D:\Tools\Glossa'
 translate_shortcut = "ctrl+alt+q"
 auto_start = false
 ```
@@ -52,6 +56,33 @@ glossa.exe set auto_start=true
 glossa.exe set auto_start=false
 ```
 
+## 朗读方案
+
+设置页的「朗读方案」和命令行 `tts_engine` 共用同一项设置：
+
+- `windows`（默认）：用 Windows 自带 SAPI 5 朗读，不额外占用磁盘。
+- `model`：用 sherpa-onnx 加载 Kokoro-82M，模型文件和 `sherpa-onnx-c-api.dll`、`onnxruntime.dll` 放在 exe 同目录，或放到 `tts_model_dir` 指定的文件夹。
+
+模型文件夹默认就是 `glossa.exe` 所在目录。需要包含：
+
+```text
+model.onnx（或 model.int8.onnx）
+voices.bin
+tokens.txt
+lexicon-us-en.txt
+lexicon-zh.txt
+```
+
+可选的 `dict/`、`espeak-ng-data/`、`date-zh.fst`、`phone-zh.fst`、`number-zh.fst` 也会在存在时一并使用。英文用美式英语音色，中文按模型版本自动选择中文音色。模型首次加载后常驻内存，切换模型文件夹后下次朗读时重新加载。
+
+模型文件可取自 [sherpa-onnx 的 tts-models 发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)（`kokoro-multi-lang-v1_1` 或 `kokoro-int8-multi-lang-v1_1`）；GitHub 下载不可用时可用 [ModelScope 上的 int8 镜像](https://www.modelscope.cn/models/iceCream2025/kokoro-multi-lang)。
+
+```powershell
+glossa.exe set tts_engine=model
+glossa.exe set tts_model_dir="D:\Tools\Glossa"
+glossa.exe set tts_engine=windows
+```
+
 ## 提示词模板
 
 同级的 `translatePrompt.txt` 决定模型的输入格式，必须同时包含 `{target}` 和 `{source}`，两者可重复出现并全部替换。
@@ -69,7 +100,7 @@ Translate into {target}. No explanation.
 
 | 提示 | 原因 |
 | --- | --- |
-| `配置文件 … 格式不正确` | TOML 语法错误，或字段类型不对（例如 `model_file = 42`、`model_runtime = "tpu"`、`auto_start = "yes"`） |
+| `配置文件 … 格式不正确` | TOML 语法错误，或字段类型不对（例如 `model_file = 42`、`model_runtime = "tpu"`、`auto_start = "yes"`、`tts_engine = "cloud"`） |
 | `无法读写 …` | 路径没有权限，或指向了不可写的目录 |
 | `找不到 glossa.exe 所在目录` | 无法确定程序位置，通常是从异常路径启动 |
 

@@ -6,8 +6,12 @@ description = "用本地模型做翻译和词典查询的 Windows 桌面程序"
 license = "MIT"
 
 [dependencies]
-# speech：用 Windows 自带的 SAPI 5 朗读单词和译文，不引入额外依赖。
+# speech feature：Windows 方案用系统自带的 SAPI 5 朗读。
 rune = { path = "../rune/crates/rune", features = ["native-file-dialog", "speech"] }
+# TTS 模型方案：sherpa-onnx 的 Rust 接口，运行时 DLL 与 Kokoro 模型都放在 exe 同目录。
+sherpa-onnx = { version = "2.0.4", default-features = false, features = ["shared"] }
+# 播放模型生成的音频（纯 Rust，经 cpal 输出到系统音频设备）。
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
 # mistral.rs master（commit 3de766de0d2742f8362eef532d76f2be354bf9aa）含 hunyuan-dense 支持。
 # 启用 CUDA 以使用 NVIDIA GPU；仍不启用 cudnn、flash-attn、nccl、cutile、mkl 等额外 feature。
 mistralrs = { path = "../mistral.rs/mistralrs", features = ["cuda"] }

@@ -61,6 +61,20 @@ fn content(state: &State, p: &Palette) -> El {
         .child(divider(p))
         .child(setting_row(
             p,
+            "tts-engine-row",
+            "朗读方案",
+            right_aligned(tts_engine_control(p, state)),
+        ))
+        .child(divider(p))
+        .child(setting_row(
+            p,
+            "tts-model-row",
+            "TTS 模型位置",
+            tts_model_controls(p, state),
+        ))
+        .child(divider(p))
+        .child(setting_row(
+            p,
             "config-row",
             "配置文件位置",
             config_controls(p, state),
@@ -213,6 +227,56 @@ fn runtime_control(p: &Palette, state: &State) -> El {
         .child(text("▾").font(FIELD_TEXT).color(p.t.text).a11y_hidden())
 }
 
+/// “朗读方案”选择框：点击后弹出系统原生菜单，选择 Windows 语音 / Kokoro 模型。
+fn tts_engine_control(p: &Palette, state: &State) -> El {
+    let engine = state.settings.tts_engine;
+    row()
+        .key("tts-engine-select")
+        .role("button")
+        .label(format!("朗读方案：{}，点击选择", engine.label()))
+        .focusable(true)
+        .h(FIELD_HEIGHT)
+        .min_w(RUNTIME_SELECT_WIDTH)
+        .px(12.0)
+        .items_center()
+        .gap(8.0)
+        .radius(4.0)
+        .fill(p.t.control_track)
+        .border(p.hair, p.t.card_border)
+        .hover(p.t.hover)
+        .press(p.t.press)
+        .on_press(app::open_tts_engine_menu)
+        .child(
+            text(engine.label())
+                .font(FIELD_TEXT)
+                .color(p.t.text)
+                .a11y_hidden(),
+        )
+        .child(el().grow(1.0))
+        .child(text("▾").font(FIELD_TEXT).color(p.t.text).a11y_hidden())
+}
+
+fn tts_model_controls(p: &Palette, state: &State) -> El {
+    let path = if state.settings.tts_model_dir.trim().is_empty() {
+        "未设置".to_owned()
+    } else {
+        state.settings.tts_model_dir.clone()
+    };
+    row()
+        .key("tts-model-controls")
+        .grow(1.0)
+        .min_w(0.0)
+        .items_center()
+        .gap(8.0)
+        .child(path_field(p, "tts-model-dir-path", &path))
+        .child(button(
+            p,
+            "tts-model-choose",
+            "选择目录…",
+            app::choose_tts_model_folder,
+        ))
+}
+
 /// 快捷键显示为一个整体按钮：点一下开始录入，再按下新组合键即生效；录入中再点一下或按 Esc 取消。
 fn shortcut_control(p: &Palette, state: &State) -> El {
     let recording = state.shortcut_input == ShortcutInput::Recording;
@@ -334,7 +398,7 @@ fn cancel_recording(state: &mut State, _: &mut Tx) {
 mod tests {
     use super::*;
     use crate::app::TranslateStatus;
-    use crate::settings::{ModelRuntime, Settings};
+    use crate::settings::{ModelRuntime, Settings, TtsEngine};
     use crate::test_support::TempDir;
     use rune::{Env, Key, KeyEvent, Mods, PhysicalKeyCode, Runtime};
 
@@ -346,6 +410,8 @@ mod tests {
                 translate_shortcut: "ctrl+alt+t".to_owned(),
                 model_runtime: ModelRuntime::Auto,
                 auto_start: false,
+                tts_engine: TtsEngine::Windows,
+                tts_model_dir: "D:\\models\\kokoro".to_owned(),
             },
             config_file: config_dir.join("glossaConfig.toml"),
             app_handle: None,
@@ -386,6 +452,9 @@ mod tests {
         assert!(rt.find("model-config-dir-path").is_some());
         assert!(rt.find("model-config-choose").is_some());
         assert!(rt.find("runtime-select").is_some());
+        assert!(rt.find("tts-engine-select").is_some());
+        assert!(rt.find("tts-model-dir-path").is_some());
+        assert!(rt.find("tts-model-choose").is_some());
         assert!(rt.find("shortcut-change").is_some());
         assert!(rt.find("autostart-switch").is_some());
         assert!(rt.find("config-file-path").is_some());
@@ -405,6 +474,8 @@ mod tests {
             "model-row",
             "model-config-row",
             "runtime-row",
+            "tts-engine-row",
+            "tts-model-row",
             "config-row",
             "autostart-row",
         ];
@@ -527,6 +598,7 @@ mod tests {
         };
         let right = |rect: [f32; 4]| rect[0] + rect[2];
         assert!((right(rect("runtime-select")) - right(rect("runtime-row"))).abs() < 0.5);
+        assert!((right(rect("tts-engine-select")) - right(rect("tts-engine-row"))).abs() < 0.5);
         assert!((right(rect("shortcut-change")) - right(rect("shortcut-row"))).abs() < 0.5);
         assert!((right(rect("autostart-switch")) - right(rect("autostart-row"))).abs() < 0.5);
     }
@@ -541,6 +613,11 @@ mod tests {
             Env::new(false, 1.0),
         );
         rt.frame(0.0);
+        // 设置项变多后“开机自启”在 460 高的窗口里位于滚动区域下方，先滚到底再点。
+        let panel = "general-panel".to_owned();
+        rt.update(move |_, tx| tx.scroll_to_y(&panel, 10_000.0));
+        rt.frame(0.016);
+        rt.frame(0.016);
         let knob_left = |rt: &Runtime<State>| {
             rt.elements()
                 .iter()
