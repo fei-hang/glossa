@@ -21,7 +21,7 @@ onnxruntime.dll
 glossa.exe --version
 ```
 
-正常输出 `glossa 0.1.0`。
+正常输出 `glossa 0.1.1`。
 
 ## 提示“翻译失败”
 

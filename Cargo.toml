@@ -1,6 +1,6 @@
 [package]
 name = "glossa"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "用本地模型做翻译和词典查询的 Windows 桌面程序"
 license = "MIT"
