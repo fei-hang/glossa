@@ -1,6 +1,6 @@
 ---
 name: glossa
-description: Use when translating Chinese or English with the local Glossa CLI (glossa.exe), or when reading or changing Glossa settings such as the model path, model config folder, runtime device, global shortcut, or config file location. 使用本地 Glossa 命令行翻译中英文，或用 glossa.exe set 读取/修改 Glossa 设置时使用。
+description: Use when translating Chinese or English with the local Glossa CLI (glossa.exe), or when reading or changing Glossa settings such as the model path, model config folder, runtime device, global shortcut, startup at login, or config file location. 使用本地 Glossa 命令行翻译中英文，或用 glossa.exe set 读取/修改 Glossa 设置时使用。
 ---
 
 # Glossa CLI
@@ -39,12 +39,13 @@ glossa.exe -- "--leading text"
 glossa.exe set list
 glossa.exe set model_runtime=cpu
 glossa.exe set translate_shortcut=ctrl+alt+q
+glossa.exe set auto_start=true
 glossa.exe set model_file="D:\models\model.gguf"
 glossa.exe set model_config_dir="D:\models\modelConfig"
 glossa.exe set config_file="D:\cfg\glossaConfig.toml"
 ```
 
-`set list` 按设置页左侧分组输出（当前为 `常规`），每行是 `键 = 值  # 中文标签`；解析时以第一个 ` = ` 分隔，去掉 `  # ` 及其后的注释。示例：
+`set list` 按设置分组输出（当前为 `常规`），每行是 `键 = 值  # 中文标签`；解析时以第一个 ` = ` 分隔，去掉 `  # ` 及其后的注释。示例：
 
 ```text
 常规
@@ -52,6 +53,7 @@ glossa.exe set config_file="D:\cfg\glossaConfig.toml"
   model_config_dir = D:\models\modelConfig  # 模型配置文件夹
   model_runtime = cpu  # 运行模型
   translate_shortcut = ctrl+f  # 打开翻译窗口快捷键
+  auto_start = false  # 开机自启
   config_file = D:\cfg\glossaConfig.toml  # 配置文件位置
 ```
 
@@ -61,6 +63,7 @@ glossa.exe set config_file="D:\cfg\glossaConfig.toml"
 | `model_config_dir` | 模型配置文件夹；不存在会创建，为空时使用 GGUF 内嵌配置 |
 | `model_runtime` | `auto`、`cpu` 或 `gpu`；`auto` 优先 GPU 并在失败时回退 CPU，`cpu` 强制 CPU，`gpu` 强制 GPU |
 | `translate_shortcut` | 全局快捷键，例如 `ctrl+alt+q`；需要修饰键或为 F1–F24 |
+| `auto_start` | `true` 或 `false`；开启后在当前用户启动文件夹放置 `Glossa.cmd`，登录 Windows 后自动启动 Glossa，不写注册表 |
 | `config_file` | 切换当前 `glossaConfig.toml` 的位置，并把当前设置保存到新位置 |
 
 - 只在用户明确要求时修改设置；`set list` 是只读的。

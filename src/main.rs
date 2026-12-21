@@ -5,12 +5,14 @@
 #![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
 
 mod app;
+mod autostart;
 mod cli;
 mod dictionary;
 mod icon;
 mod model;
 mod settings;
 mod shortcut;
+mod speech;
 mod tray;
 mod ui;
 

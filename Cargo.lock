@@ -5220,6 +5220,7 @@ dependencies = [
  "rune-runtime-paint",
  "rune-shape",
  "rune-shell",
+ "rune-speech",
  "rune-spell",
  "rune-staging",
  "rune-text",
@@ -5656,6 +5657,17 @@ dependencies = [
  "rune-x11",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "rune-speech"
+version = "0.0.1"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-objc",
+ "rune-win32",
+ "wasm-bindgen",
 ]
 
 [[package]]

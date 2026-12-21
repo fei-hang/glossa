@@ -21,6 +21,7 @@ const KEY_MODEL_FILE: &str = "model_file";
 const KEY_MODEL_RUNTIME: &str = "model_runtime";
 const KEY_MODEL_CONFIG_DIR: &str = "model_config_dir";
 const KEY_TRANSLATE_SHORTCUT: &str = "translate_shortcut";
+const KEY_AUTO_START: &str = "auto_start";
 
 /// 运行模型使用的计算设备。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +73,8 @@ pub struct Settings {
     pub translate_shortcut: String,
     /// 运行模型使用的 CPU / GPU（默认自动）。
     pub model_runtime: ModelRuntime,
+    /// 登录 Windows 后是否自动启动 Glossa。
+    pub auto_start: bool,
 }
 
 impl Default for Settings {
@@ -81,6 +84,7 @@ impl Default for Settings {
             model_config_dir: default_model_config_dir(),
             translate_shortcut: DEFAULT_TRANSLATE_SHORTCUT.to_owned(),
             model_runtime: ModelRuntime::Auto,
+            auto_start: false,
         }
     }
 }
@@ -244,6 +248,15 @@ pub fn load(path: &Path) -> Result<Settings, SettingsError> {
                     ));
                 }
             },
+            KEY_AUTO_START => match value {
+                Value::Boolean(enabled) => settings.auto_start = enabled,
+                _ => {
+                    return Err(invalid(
+                        path,
+                        format!("字段 {KEY_AUTO_START} 必须是布尔值 true 或 false"),
+                    ));
+                }
+            },
             _ => {}
         }
     }
@@ -268,6 +281,10 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     table.insert(
         KEY_MODEL_RUNTIME.to_owned(),
         Value::String(settings.model_runtime.key().to_owned()),
+    );
+    table.insert(
+        KEY_AUTO_START.to_owned(),
+        Value::Boolean(settings.auto_start),
     );
     let mut text =
         toml::to_string_pretty(&table).map_err(|error| invalid(path, error.to_string()))?;
@@ -322,6 +339,7 @@ mod tests {
             model_config_dir: "D:\\models\\modelConfig".to_owned(),
             translate_shortcut: "ctrl+alt+t".to_owned(),
             model_runtime: ModelRuntime::Cpu,
+            auto_start: true,
         }
     }
 
@@ -336,6 +354,7 @@ mod tests {
         assert!(text.contains("model_config_dir = "), "{text}");
         assert!(text.contains("translate_shortcut = "), "{text}");
         assert!(text.contains("model_runtime = \"cpu\""), "{text}");
+        assert!(text.contains("auto_start = true"), "{text}");
     }
 
     #[test]
@@ -390,6 +409,13 @@ mod tests {
         fs::write(&bad_runtime, "model_runtime = \"tpu\"").expect("write");
         assert!(matches!(
             load(&bad_runtime),
+            Err(SettingsError::Invalid { .. })
+        ));
+
+        let bad_auto_start = dir.path().join("bad-auto-start.toml");
+        fs::write(&bad_auto_start, "auto_start = \"yes\"").expect("write");
+        assert!(matches!(
+            load(&bad_auto_start),
             Err(SettingsError::Invalid { .. })
         ));
     }

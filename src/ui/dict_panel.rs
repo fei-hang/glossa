@@ -1,6 +1,6 @@
 //! 词典面板：把词性、中文释义、词形变化和近反义词渲染进翻译窗口的输出区。
 
-use rune::{Color, El, TextStyle, col, row, text};
+use rune::{Color, El, TextStyle, col, el, row, text};
 
 use super::theme::{
     DICT_GROUP_GAP, DICT_HEADWORD, DICT_MEANING, DICT_NOTE, DICT_PHONETIC, DICT_POS, Palette,
@@ -37,9 +37,9 @@ fn selectable(content: String, key: &str, font: TextStyle, color: Color, p: &Pal
         .selection_color(p.selection())
 }
 
-/// 词头一行：单词本身。
+/// 词头一行：单词本身在左，查到的音标紧跟右侧，用灰色小字。
 fn header(entry: &Entry, p: &Palette) -> El {
-    row()
+    let mut line = row()
         .key("dict-headword-row")
         .w_full()
         .items_center()
@@ -51,7 +51,22 @@ fn header(entry: &Entry, p: &Palette) -> El {
                 .color(p.t.text)
                 .selectable(true)
                 .selection_color(p.selection()),
-        )
+        );
+    // 音标属于这个词条，跟着词头走，不再单独放到输入与输出之间的那一行。
+    if let Some(phonetics) = phonetics(&entry.pronunciations, p) {
+        line = line.child(phonetics);
+    }
+    // 朗读按钮固定在词头行最右侧：音标在它左边，没有音标时也一样靠右。
+    line = line
+        .child(el().grow(1.0))
+        .child(super::speak_button::button(
+            "dict-speak",
+            format!("朗读 {}", entry.headword),
+            entry.headword.clone(),
+            crate::speech::US_ENGLISH.to_owned(),
+            p,
+        ));
+    line
 }
 
 /// 一个词性分组：标题、释义、词形变化、近反义词。
@@ -222,7 +237,7 @@ fn summarize(words: &[String]) -> String {
     )
 }
 
-/// 音标行：US、UK 各一条，缺哪个就不显示哪个；放在输入行与输出区之间。
+/// 词头右侧的音标：US、UK 各一条，缺哪个就不显示哪个，统一用灰色小字。
 pub fn phonetics(items: &[Pronunciation], p: &Palette) -> Option<El> {
     if items.is_empty() {
         return None;
@@ -243,7 +258,7 @@ pub fn phonetics(items: &[Pronunciation], p: &Palette) -> Option<El> {
             label,
             &phonetic_key(item.region.as_deref()),
             DICT_PHONETIC,
-            p.t.text,
+            p.t.text_secondary,
             p,
         ));
     }

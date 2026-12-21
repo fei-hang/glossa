@@ -5,6 +5,7 @@ use rune::{
     text_input,
 };
 
+use super::speak_button;
 use super::theme::{
     CLOSE_TEXT, DEVICE_TEXT, DICT_NOTE, DIRECTION_SELECT_WIDTH, FIELD_TEXT, INFO_LINE_HEIGHT,
     INPUT_TEXT, Palette, RESULT_TEXT, ROW_DESC, ROW_TITLE, TITLE_TEXT, TITLEBAR_HEIGHT,
@@ -117,42 +118,27 @@ fn body(state: &State, p: &Palette) -> El {
     body.child(result_panel(state, p))
 }
 
-/// 输入框与输出区之间的一行：左边音标，右边运行设备，两头顶到两侧。
+/// 输入框与输出区之间的一行：只显示运行设备，靠右。
 ///
-/// 音标只在该词条带音标时出现；没有音标时右侧的运行设备仍然靠右。
+/// 音标已经跟着各自词头显示，这里不再重复，避免同一份音标出现两次。
 fn info_line(state: &State, p: &Palette) -> El {
-    let mut line = row()
+    row()
         .key("translate-info")
         .w_full()
         .h(INFO_LINE_HEIGHT)
         .items_center()
         .gap(12.0)
-        .px(2.0);
-    if let Some(phonetics) = phonetics_of(state).and_then(|items| dict_panel::phonetics(&items, p))
-    {
-        line = line.child(phonetics);
-    }
-    line.child(el().grow(1.0)).child(
-        text(state.device_note.clone())
-            .key("translate-device")
-            .font(DEVICE_TEXT)
-            .color(p.t.text_secondary)
-            .truncate()
-            .selectable(true)
-            .selection_color(p.selection()),
-    )
-}
-
-/// 当前词条的音标；没有查到词条时为空。
-fn phonetics_of(state: &State) -> Option<Vec<crate::dictionary::Pronunciation>> {
-    match &state.dict_status {
-        DictStatus::Found(entries) => {
-            // 一句话可能查回多个词条：只取第一个词条的英美音标，避免一行挤满。
-            let first = entries.entries.first()?;
-            (!first.pronunciations.is_empty()).then(|| first.pronunciations.clone())
-        }
-        _ => None,
-    }
+        .px(2.0)
+        .child(el().grow(1.0))
+        .child(
+            text(state.device_note.clone())
+                .key("translate-device")
+                .font(DEVICE_TEXT)
+                .color(p.t.text_secondary)
+                .truncate()
+                .selectable(true)
+                .selection_color(p.selection()),
+        )
 }
 
 /// 翻译方向选择框：默认“自动”，点击后可选固定方向。
@@ -272,13 +258,27 @@ fn result_panel(state: &State, p: &Palette) -> El {
             device,
         } => {
             let _ = (direction, device);
-            panel = panel.child(selectable_text(
-                translated,
-                "translate-result",
-                RESULT_TEXT,
-                p.t.text,
-                p,
-            ));
+            // 译文和词条一样带朗读按钮：按译文语言选中文或美式英语语音。
+            let language = crate::speech::language_for(translated);
+            panel = panel.child(
+                row()
+                    .key("translate-result-row")
+                    .w_full()
+                    .items_start()
+                    .gap(8.0)
+                    .child(
+                        selectable_text(translated, "translate-result", RESULT_TEXT, p.t.text, p)
+                            .grow(1.0)
+                            .min_w(0.0),
+                    )
+                    .child(speak_button::button(
+                        "translate-result-speak",
+                        "朗读译文".to_owned(),
+                        translated.clone(),
+                        language.to_owned(),
+                        p,
+                    )),
+            );
             // 译文和下面词条之间用一条 1px 细线隔开；没有词条时不画。
             if has_entries {
                 panel = panel.child(divider(p));
@@ -342,6 +342,16 @@ fn result_panel(state: &State, p: &Palette) -> El {
                 .child(selectable_text(message, "dict-error", ROW_DESC, p.error, p));
         }
         DictStatus::Hidden | DictStatus::Found(_) => {}
+    }
+    // 朗读失败时把原因留在输出区里，不打断译文和词条。
+    if let Some(message) = &state.speech_error {
+        panel = panel.child(selectable_text(
+            &format!("语音播放失败：{message}"),
+            "dict-speech-error",
+            DICT_NOTE,
+            p.error,
+            p,
+        ));
     }
     panel
 }
@@ -482,23 +492,136 @@ mod tests {
         assert!(rt.find("translate-hint").is_none());
     }
 
-    /// 音标搬到输入与输出之间，和运行设备同一行；输出区里不再重复。
+    /// 音标跟着词头显示在词条里，位于单词右侧；输入与输出之间的那一行只留运行设备。
     #[test]
-    fn phonetics_sit_in_the_info_line_not_the_output_panel() {
+    fn phonetics_sit_next_to_the_headword_inside_the_entry() {
         let dir = TempDir::new("translate-phonetics");
         let mut state = state_for_test(dir.path().join("glossaConfig.toml"));
         state.device_note = "运行设备：CPU".to_owned();
         state.dict_status = found(sample_entry());
         let mut rt = runtime(state);
         rt.frame(0.0);
-        assert!(rt.find("translate-info").is_some(), "音标行必须存在");
-        let us = rt.find("dict-phonetic-US").expect("US phonetic");
-        let device = rt.find("translate-device").expect("device note");
-        let output = rt.find("translate-output").expect("output panel");
-        // 音标在输出区上方，且和运行设备同一行：音标靠左、设备靠右。
-        assert!(us.1 < output.1, "音标应在输出区之上");
-        assert!(us.0 < device.0, "音标靠左、运行设备靠右");
-        assert!((us.1 - device.1).abs() < 4.0, "两者必须在同一行");
+        let rect_of = |rt: &Runtime<State>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} 必须存在"))
+                .rect
+        };
+        let headword = rect_of(&rt, "dict-headword");
+        let us = rect_of(&rt, "dict-phonetic-US");
+        let info = rect_of(&rt, "translate-info");
+        // 音标在词头右侧、同一行。
+        assert!(
+            us[0] + 0.5 >= headword[0] + headword[2],
+            "音标应在词头右侧：词头 {headword:?}，音标 {us:?}"
+        );
+        assert!(
+            (us[1] - headword[1]).abs() < 8.0,
+            "音标与词头应在同一行：词头 {headword:?}，音标 {us:?}"
+        );
+        // 信息行在输出区之上，音标不应再出现在那里。
+        assert!(
+            us[1] > info[1],
+            "音标应在信息行之下（词条内），信息行 {info:?}，音标 {us:?}"
+        );
+        // 音标必须是灰色次要文字，而不是和词头同色的正文。
+        // 这里沿用 `runtime()` 的浅色外观，保证取值和界面实际渲染一致。
+        let palette = Palette::new(false, 1.0);
+        let color_of = |rt: &Runtime<State>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} 必须存在"))
+                .text_color
+        };
+        assert_eq!(
+            color_of(&rt, "dict-phonetic-US"),
+            Some(palette.t.text_secondary)
+        );
+        assert_eq!(color_of(&rt, "dict-headword"), Some(palette.t.text));
+    }
+
+    /// 朗读按钮在词头行最右侧、音标右边；没有音标时同样靠右。
+    #[test]
+    fn speak_button_sits_at_the_right_end_of_the_headword_row() {
+        let dir = TempDir::new("translate-speak");
+        let mut state = state_for_test(dir.path().join("glossaConfig.toml"));
+        state.dict_status = found(sample_entry());
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        let element_of = |rt: &Runtime<State>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} 必须存在"))
+        };
+        let headword = element_of(&rt, "dict-headword").rect;
+        let us = element_of(&rt, "dict-phonetic-US").rect;
+        let row = element_of(&rt, "dict-headword-row").rect;
+        let speak = element_of(&rt, "dict-speak");
+        // 按钮在音标右侧、和词头同一行。
+        assert!(
+            speak.rect[0] > us[0] + us[2],
+            "朗读按钮应在音标右侧：音标 {us:?}，按钮 {:?}",
+            speak.rect
+        );
+        assert!(
+            (speak.rect[1] - headword[1]).abs() < 12.0,
+            "朗读按钮应与词头同一行：词头 {headword:?}，按钮 {:?}",
+            speak.rect
+        );
+        // 按钮右边缘贴住词头行右边缘，也就是整行最右侧。
+        let row_right = row[0] + row[2];
+        let speak_right = speak.rect[0] + speak.rect[2];
+        assert!(
+            (row_right - speak_right).abs() < 1.5,
+            "朗读按钮应靠到行最右侧：行右 {row_right}，按钮右 {speak_right}"
+        );
+        assert_eq!(speak.role, "button");
+        assert_eq!(speak.label.as_deref(), Some("朗读 knot"));
+    }
+
+    /// 词条没有音标时，朗读按钮仍然存在并靠右。
+    #[test]
+    fn speak_button_stays_right_aligned_without_phonetics() {
+        let dir = TempDir::new("translate-speak-no-ipa");
+        let mut state = state_for_test(dir.path().join("glossaConfig.toml"));
+        let mut entry = sample_entry();
+        entry.pronunciations.clear();
+        state.dict_status = found(entry);
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        let rect_of = |rt: &Runtime<State>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} 必须存在"))
+                .rect
+        };
+        assert!(
+            rt.find("dict-phonetic-US").is_none(),
+            "没有音标时不应显示音标"
+        );
+        let row = rect_of(&rt, "dict-headword-row");
+        let speak = rect_of(&rt, "dict-speak");
+        let row_right = row[0] + row[2];
+        let speak_right = speak[0] + speak[2];
+        assert!(
+            (row_right - speak_right).abs() < 1.5,
+            "没有音标时朗读按钮仍应靠右：行右 {row_right}，按钮右 {speak_right}"
+        );
+    }
+
+    /// 语音播放失败的原因显示在输出区里。
+    #[test]
+    fn speech_failure_is_shown_in_the_output_panel() {
+        let dir = TempDir::new("translate-speech-error");
+        let mut state = state_for_test(dir.path().join("glossaConfig.toml"));
+        state.speech_error = Some("系统语音合成不可用".to_owned());
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        assert!(rt.find("dict-speech-error").is_some());
     }
 
     /// 译文占第一行，下面一条 1px 分隔线，再往下才是词条。
@@ -526,6 +649,64 @@ mod tests {
         let headword = y_of(&rt, "dict-headword");
         assert!(translated < divider, "译文必须在分隔线之上");
         assert!(divider < headword, "词条必须在分隔线之下");
+    }
+
+    /// 模型译文右侧也有朗读按钮，位于译文行、词条上方。
+    #[test]
+    fn translation_result_has_a_speak_button_above_the_entries() {
+        let dir = TempDir::new("translate-result-speak");
+        let mut state = state_for_test(dir.path().join("glossaConfig.toml"));
+        state.translate_status = TranslateStatus::Ready {
+            direction: Direction::ZhToEn,
+            text: "The weather is very nice today.".to_owned(),
+            device: "运行设备：CPU".to_owned(),
+        };
+        state.dict_status = found(sample_entry());
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        let element_of = |rt: &Runtime<State>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} 必须存在"))
+        };
+        let result = element_of(&rt, "translate-result").rect;
+        let speak = element_of(&rt, "translate-result-speak");
+        let divider = element_of(&rt, "translate-divider").rect;
+        let headword = element_of(&rt, "dict-headword").rect;
+        assert_eq!(speak.role, "button");
+        assert_eq!(speak.label.as_deref(), Some("朗读译文"));
+        assert!(
+            speak.rect[0] > result[0],
+            "朗读按钮应在译文右侧：译文 {result:?}，按钮 {:?}",
+            speak.rect
+        );
+        assert!(
+            (speak.rect[1] - result[1]).abs() < 12.0,
+            "朗读按钮应与译文同一行：译文 {result:?}，按钮 {:?}",
+            speak.rect
+        );
+        assert!(
+            speak.rect[1] < divider[1] && divider[1] < headword[1],
+            "朗读按钮应在词条上方：按钮 {:?}，分隔线 {divider:?}，词头 {headword:?}",
+            speak.rect
+        );
+    }
+
+    /// 没有词条时，译文右侧的朗读按钮仍然显示。
+    #[test]
+    fn translation_result_speak_button_shows_without_entries() {
+        let dir = TempDir::new("translate-result-speak-alone");
+        let mut state = state_for_test(dir.path().join("glossaConfig.toml"));
+        state.translate_status = TranslateStatus::Ready {
+            direction: Direction::EnToZh,
+            text: "免费的".to_owned(),
+            device: "运行设备：CPU".to_owned(),
+        };
+        let mut rt = runtime(state);
+        rt.frame(0.0);
+        assert!(rt.find("translate-result-speak").is_some());
+        assert!(rt.find("translate-divider").is_none());
     }
 
     /// 没有词条时不画分隔线，避免输出区里出现一条孤零零的横线。

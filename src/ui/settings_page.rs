@@ -1,41 +1,18 @@
-//! 设置页内容：左侧“常规”侧边栏，右侧各项设置。
+//! 设置页内容：各项设置按行排列，快捷键在最上方，开机自启在最下方。
 
+use rune::tok::motion;
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use super::theme::{
     BUTTON_HEIGHT, BUTTON_TEXT, CONTENT_MARGIN, CONTENT_PADDING_X, FIELD_HEIGHT, FIELD_TEXT,
-    NAV_TEXT, PAGE_TITLE, Palette, ROW_DESC, ROW_TITLE, RUNTIME_SELECT_WIDTH, SHORTCUT_TEXT,
-    SIDEBAR_WIDTH,
+    Palette, ROW_DESC, ROW_TITLE, RUNTIME_SELECT_WIDTH, SHORTCUT_TEXT, SWITCH_HEIGHT, SWITCH_INSET,
+    SWITCH_KNOB_SIZE, SWITCH_WIDTH,
 };
 use crate::app::{self, State, Status};
 use crate::shortcut::{self, ShortcutInput};
 
 pub fn page(state: &State, p: &Palette) -> El {
-    row()
-        .key("settings-body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(sidebar(p))
-        .child(content(state, p))
-}
-
-fn sidebar(p: &Palette) -> El {
-    col()
-        .key("sidebar")
-        .w(SIDEBAR_WIDTH)
-        .h_full()
-        .pt(14.0)
-        .px(10.0)
-        .child(
-            el().key("nav-general")
-                .h(36.0)
-                .px(12.0)
-                .items_center()
-                .radius(6.0)
-                .fill(p.accent.alpha(0.14))
-                .child(text("常规").font(NAV_TEXT).color(p.accent)),
-        )
+    content(state, p)
 }
 
 fn content(state: &State, p: &Palette) -> El {
@@ -44,9 +21,8 @@ fn content(state: &State, p: &Palette) -> El {
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
-        .mt(CONTENT_MARGIN)
-        .mr(CONTENT_MARGIN)
-        .mb(CONTENT_MARGIN)
+        .mx(CONTENT_MARGIN)
+        .my(CONTENT_MARGIN)
         .px(CONTENT_PADDING_X)
         .pt(22.0)
         .pb(20.0)
@@ -55,17 +31,17 @@ fn content(state: &State, p: &Palette) -> El {
         .fill(p.t.card)
         .border(p.hair, p.t.card_border)
         .scroll(ScrollSpec::default())
-        .child(
-            text("常规")
-                .key("general-heading")
-                .font(PAGE_TITLE)
-                .color(p.t.text),
-        )
+        .child(setting_row(
+            p,
+            "shortcut-row",
+            "打开翻译窗口快捷键",
+            right_aligned(shortcut_control(p, state)),
+        ))
+        .child(divider(p))
         .child(setting_row(
             p,
             "model-row",
             "模型文件",
-            Some("GGUF 文件或所在目录"),
             model_controls(p, state),
         ))
         .child(divider(p))
@@ -73,7 +49,6 @@ fn content(state: &State, p: &Palette) -> El {
             p,
             "model-config-row",
             "模型配置文件夹",
-            Some("空目录时使用 GGUF 内嵌配置"),
             model_config_controls(p, state),
         ))
         .child(divider(p))
@@ -81,24 +56,21 @@ fn content(state: &State, p: &Palette) -> El {
             p,
             "runtime-row",
             "运行模型",
-            Some("自动：先 GPU，后 CPU"),
             right_aligned(runtime_control(p, state)),
-        ))
-        .child(divider(p))
-        .child(setting_row(
-            p,
-            "shortcut-row",
-            "打开翻译窗口快捷键",
-            None,
-            right_aligned(shortcut_control(p, state)),
         ))
         .child(divider(p))
         .child(setting_row(
             p,
             "config-row",
             "配置文件位置",
-            Some("设置保存在此文件里"),
             config_controls(p, state),
+        ))
+        .child(divider(p))
+        .child(setting_row(
+            p,
+            "autostart-row",
+            "开机自启",
+            right_aligned(auto_start_control(p, state)),
         ));
     if let Some(status) = status_line(p, &state.status) {
         panel = panel.child(status);
@@ -106,13 +78,7 @@ fn content(state: &State, p: &Palette) -> El {
     panel
 }
 
-fn setting_row(
-    p: &Palette,
-    key: &'static str,
-    title: &'static str,
-    hint: Option<&'static str>,
-    control: El,
-) -> El {
+fn setting_row(p: &Palette, key: &'static str, title: &'static str, control: El) -> El {
     row()
         .key(key)
         .w_full()
@@ -121,11 +87,7 @@ fn setting_row(
         .child(
             col()
                 .w(150.0)
-                .gap(3.0)
-                .child(text(title).font(ROW_TITLE).color(p.t.text))
-                .children(
-                    hint.map(|hint| text(hint).font(ROW_DESC).color(p.t.text_secondary).wrap()),
-                ),
+                .child(text(title).font(ROW_TITLE).color(p.t.text)),
         )
         .child(control)
 }
@@ -217,7 +179,7 @@ fn path_field(p: &Palette, key: &'static str, value: &str) -> El {
         .child(
             text(value.to_owned())
                 .font(FIELD_TEXT)
-                .color(p.t.text_secondary)
+                .color(p.t.text)
                 .truncate_middle(),
         )
 }
@@ -248,12 +210,7 @@ fn runtime_control(p: &Palette, state: &State) -> El {
                 .a11y_hidden(),
         )
         .child(el().grow(1.0))
-        .child(
-            text("▾")
-                .font(FIELD_TEXT)
-                .color(p.t.text_secondary)
-                .a11y_hidden(),
-        )
+        .child(text("▾").font(FIELD_TEXT).color(p.t.text).a11y_hidden())
 }
 
 /// 快捷键显示为一个整体按钮：点一下开始录入，再按下新组合键即生效；录入中再点一下或按 Esc 取消。
@@ -301,6 +258,36 @@ fn shortcut_control(p: &Palette, state: &State) -> El {
         )
 }
 
+/// “开机自启”滑动开关：开启时滑块滑到右侧并填充强调色。
+fn auto_start_control(p: &Palette, state: &State) -> El {
+    let on = state.settings.auto_start;
+    let knob_x = if on {
+        SWITCH_WIDTH - SWITCH_KNOB_SIZE - SWITCH_INSET
+    } else {
+        SWITCH_INSET
+    };
+    el().key("autostart-switch")
+        .role("switch")
+        .label(format!(
+            "开机自启：{}",
+            if on { "已开启" } else { "已关闭" }
+        ))
+        .checked(on)
+        .focusable(true)
+        .size(SWITCH_WIDTH, SWITCH_HEIGHT)
+        .radius(SWITCH_HEIGHT / 2.0)
+        .fill(if on { p.accent } else { p.t.control_off })
+        .motion(motion::SNAPPY)
+        .on_press(app::toggle_auto_start)
+        .child(
+            el().key("autostart-knob")
+                .size(SWITCH_KNOB_SIZE, SWITCH_KNOB_SIZE)
+                .radius(SWITCH_KNOB_SIZE / 2.0)
+                .fill(p.t.knob)
+                .absolute(knob_x, SWITCH_INSET),
+        )
+}
+
 fn button(
     p: &Palette,
     key: &'static str,
@@ -324,14 +311,7 @@ fn button(
 
 fn status_line(p: &Palette, status: &Status) -> Option<El> {
     match status {
-        Status::None => None,
-        Status::Info(message) => Some(
-            text(message.clone())
-                .key("status")
-                .font(ROW_DESC)
-                .color(p.t.text_secondary)
-                .wrap(),
-        ),
+        Status::None | Status::Info(_) => None,
         Status::Error(message) => Some(
             text(message.clone())
                 .key("status")
@@ -365,9 +345,11 @@ mod tests {
                 model_config_dir: "D:\\models\\modelConfig".to_owned(),
                 translate_shortcut: "ctrl+alt+t".to_owned(),
                 model_runtime: ModelRuntime::Auto,
+                auto_start: false,
             },
             config_file: config_dir.join("glossaConfig.toml"),
             app_handle: None,
+            startup_dir: Some(config_dir.join("Startup")),
             shortcut_input: ShortcutInput::Idle,
             hotkey: crate::shortcut::HotkeyState::Inactive,
             status: Status::None,
@@ -375,6 +357,7 @@ mod tests {
             translate_direction: crate::app::DirectionChoice::Auto,
             translate_status: TranslateStatus::Idle,
             dict_status: crate::app::DictStatus::Hidden,
+            speech_error: None,
             translate_generation: 0,
             device_note: String::new(),
             model_cache: std::sync::Arc::new(std::sync::Mutex::new(
@@ -386,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn page_shows_sidebar_and_settings_rows_without_big_heading() {
+    fn page_has_no_sidebar_or_heading_and_orders_shortcut_first_autostart_last() {
         let dir = TempDir::new("ui");
         let mut rt = Runtime::new(
             state(dir.path()),
@@ -395,16 +378,44 @@ mod tests {
             Env::new(false, 1.0),
         );
         rt.frame(0.0);
-        assert!(rt.find("sidebar").is_some());
-        assert!(rt.find("nav-general").is_some());
-        assert!(rt.find("general-heading").is_some());
+        assert!(rt.find("sidebar").is_none());
+        assert!(rt.find("nav-general").is_none());
+        assert!(rt.find("general-heading").is_none());
         assert!(rt.find("page-title").is_none());
         assert!(rt.find("model-file-path").is_some());
         assert!(rt.find("model-config-dir-path").is_some());
         assert!(rt.find("model-config-choose").is_some());
         assert!(rt.find("runtime-select").is_some());
         assert!(rt.find("shortcut-change").is_some());
+        assert!(rt.find("autostart-switch").is_some());
         assert!(rt.find("config-file-path").is_some());
+
+        let elements = rt.elements();
+        let rect = |key: &str| {
+            elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .rect
+        };
+        let top = |key: &str| rect(key)[1];
+        let bottom = |key: &str| rect(key)[1] + rect(key)[3];
+        let rows = [
+            "shortcut-row",
+            "model-row",
+            "model-config-row",
+            "runtime-row",
+            "config-row",
+            "autostart-row",
+        ];
+        for pair in rows.windows(2) {
+            assert!(
+                bottom(pair[0]) <= top(pair[1]),
+                "{} must be above {}",
+                pair[0],
+                pair[1]
+            );
+        }
 
         let (x, y) = rt.find("shortcut-change").expect("shortcut control");
         rt.pointer_down(x, y);
@@ -417,6 +428,28 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(0.0);
         assert_eq!(rt.state.shortcut_input, ShortcutInput::Idle);
+    }
+
+    #[test]
+    fn info_messages_stay_hidden_while_errors_are_shown() {
+        let dir = TempDir::new("ui-status");
+        let mut rt = Runtime::new(
+            state(dir.path()),
+            crate::ui::view,
+            (760.0, 460.0),
+            Env::new(false, 1.0),
+        );
+        rt.update(|state, _| {
+            state.status = Status::Info("已开启开机自启".to_owned());
+        });
+        rt.frame(0.0);
+        assert!(rt.find("status").is_none());
+
+        rt.update(|state, _| {
+            state.status = Status::Error("保存配置失败".to_owned());
+        });
+        rt.frame(0.0);
+        assert!(rt.find("status").is_some());
     }
 
     #[test]
@@ -495,5 +528,58 @@ mod tests {
         let right = |rect: [f32; 4]| rect[0] + rect[2];
         assert!((right(rect("runtime-select")) - right(rect("runtime-row"))).abs() < 0.5);
         assert!((right(rect("shortcut-change")) - right(rect("shortcut-row"))).abs() < 0.5);
+        assert!((right(rect("autostart-switch")) - right(rect("autostart-row"))).abs() < 0.5);
+    }
+
+    #[test]
+    fn auto_start_switch_slides_and_writes_the_startup_launcher() {
+        let dir = TempDir::new("ui-autostart");
+        let mut rt = Runtime::new(
+            state(dir.path()),
+            crate::ui::view,
+            (760.0, 460.0),
+            Env::new(false, 1.0),
+        );
+        rt.frame(0.0);
+        let knob_left = |rt: &Runtime<State>| {
+            rt.elements()
+                .iter()
+                .find(|element| element.key.as_deref() == Some("autostart-knob"))
+                .unwrap_or_else(|| panic!("missing autostart knob"))
+                .rect[0]
+        };
+        let off = knob_left(&rt);
+
+        let (x, y) = rt.find("autostart-switch").expect("autostart switch");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.settings.auto_start);
+        assert!(
+            rt.state
+                .startup_dir
+                .as_deref()
+                .is_some_and(|dir| { crate::autostart::is_enabled_in(dir) })
+        );
+        let saved = crate::settings::load(&rt.state.config_file).expect("saved config");
+        assert!(saved.auto_start);
+        let on = knob_left(&rt);
+        assert!((on - off - 16.0).abs() < 0.01, "knob moved {off} -> {on}");
+
+        let (x, y) = rt.find("autostart-switch").expect("autostart switch");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!rt.state.settings.auto_start);
+        assert!(
+            !rt.state
+                .startup_dir
+                .as_deref()
+                .is_some_and(|dir| { crate::autostart::is_enabled_in(dir) })
+        );
     }
 }

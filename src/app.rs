@@ -8,6 +8,7 @@ use rune::{
     WindowHandle,
 };
 
+use crate::autostart;
 use crate::dictionary::{self};
 use crate::model::{self, Direction, TranslateJob};
 use crate::settings::{self, ModelRuntime, Settings};
@@ -20,6 +21,8 @@ pub struct State {
     pub config_file: PathBuf,
     /// 运行中的窗口句柄；无窗口的测试里是 `None`。
     pub app_handle: Option<AppHandle<State>>,
+    /// 当前用户的启动文件夹；找不到时为 `None`，测试里可以指向临时目录。
+    pub startup_dir: Option<PathBuf>,
     pub shortcut_input: ShortcutInput,
     pub hotkey: HotkeyState,
     pub status: Status,
@@ -31,6 +34,8 @@ pub struct State {
     pub translate_status: TranslateStatus,
     /// 输入框与结果区之间的词典面板状态。
     pub dict_status: DictStatus,
+    /// 最近一次语音播放失败的原因；为空表示没有错误。
+    pub speech_error: Option<String>,
     /// 每次提交或改动输入都会换一个新代号，用来丢弃过期任务的结果。
     ///
     /// 用随机值而不是递增计数器：计数器涨到 `u64::MAX` 会回绕到 0，一旦旧任务留着
@@ -216,6 +221,7 @@ impl State {
             settings,
             config_file,
             app_handle,
+            startup_dir: autostart::startup_dir(),
             shortcut_input: ShortcutInput::Idle,
             hotkey: HotkeyState::Inactive,
             status,
@@ -223,6 +229,7 @@ impl State {
             translate_direction: DirectionChoice::Auto,
             translate_status: TranslateStatus::Idle,
             dict_status: DictStatus::Hidden,
+            speech_error: None,
             translate_generation: 0,
             device_note: String::new(),
             model_cache: Arc::new(Mutex::new(model::ModelCache::default())),
@@ -271,6 +278,49 @@ impl State {
         self.settings.model_runtime = runtime;
         let success = format!("运行模型方式已保存：{}", runtime.label());
         self.save_with_status(&success);
+    }
+
+    /// 设置页“开机自启”开关切换后调用：先写/删启动脚本，再保存配置。
+    pub fn set_auto_start(&mut self, enabled: bool) {
+        let actual = self
+            .startup_dir
+            .as_deref()
+            .map_or(enabled, autostart::is_enabled_in);
+        if enabled == self.settings.auto_start && actual == enabled {
+            return;
+        }
+        if let Err(error) = self.apply_auto_start(enabled) {
+            self.status = Status::error(error);
+            return;
+        }
+        let previous = self.settings.auto_start;
+        self.settings.auto_start = enabled;
+        if let Err(error) = self.persist() {
+            self.settings.auto_start = previous;
+            let _ = self.apply_auto_start(previous);
+            self.status = Status::error(format!("保存配置失败：{error}"));
+            return;
+        }
+        self.status = Status::info(if enabled {
+            "已开启开机自启"
+        } else {
+            "已关闭开机自启"
+        });
+    }
+
+    fn apply_auto_start(&self, enabled: bool) -> Result<(), String> {
+        if enabled {
+            let Some(dir) = self.startup_dir.as_deref() else {
+                return Err("找不到当前用户的启动文件夹，无法开启开机自启".to_owned());
+            };
+            let exe = std::env::current_exe()
+                .map_err(|error| format!("找不到 glossa.exe 的路径，无法开启开机自启：{error}"))?;
+            autostart::enable_in(dir, &exe).map_err(|error| format!("无法开启开机自启：{error}"))
+        } else if let Some(dir) = self.startup_dir.as_deref() {
+            autostart::disable_in(dir).map_err(|error| format!("无法关闭开机自启：{error}"))
+        } else {
+            Ok(())
+        }
     }
 
     /// 首帧后在后台预加载模型，让第一次翻译不必再等模型加载。
@@ -424,6 +474,7 @@ pub fn state_for_test(config_file: PathBuf) -> State {
         settings: Settings::default(),
         config_file,
         app_handle: None,
+        startup_dir: None,
         shortcut_input: ShortcutInput::Idle,
         hotkey: HotkeyState::Inactive,
         status: Status::None,
@@ -431,6 +482,7 @@ pub fn state_for_test(config_file: PathBuf) -> State {
         translate_direction: DirectionChoice::Auto,
         translate_status: TranslateStatus::Idle,
         dict_status: DictStatus::Hidden,
+        speech_error: None,
         translate_generation: 0,
         device_note: String::new(),
         model_cache: Arc::new(Mutex::new(model::ModelCache::default())),
@@ -449,6 +501,13 @@ pub fn open_translation_window(state: &mut State, tx: &mut Tx) {
         state.translation_open = true;
     }
     state.status = Status::info("翻译窗口已打开；输入中文或英文，按 Enter 翻译");
+    tx.instant();
+}
+
+/// 设置页“开机自启”开关：切换后写回状态并刷新界面。
+pub fn toggle_auto_start(state: &mut State, tx: &mut Tx) {
+    let next = !state.settings.auto_start;
+    state.set_auto_start(next);
     tx.instant();
 }
 
@@ -519,6 +578,7 @@ impl State {
         self.translate_generation = next_generation(self.translate_generation);
         self.translate_status = TranslateStatus::Idle;
         self.dict_status = DictStatus::Hidden;
+        self.speech_error = None;
     }
 
     /// 自动模式下已经识别出的方向；没有识别结果时为 `None`，下拉框显示“自动”。
@@ -579,15 +639,26 @@ pub fn start_translate(state: &mut State, _tx: &mut Tx) {
     begin_translate(state);
 }
 
+/// 朗读按钮：用 Windows 自带 TTS 读一段文本，语言由调用方指定。
+pub fn speak_text(state: &mut State, text: &str, language: &str, tx: &mut Tx) {
+    state.speech_error = None;
+    crate::speech::speak(
+        text.to_owned(),
+        language.to_owned(),
+        state.app_handle.clone(),
+    );
+    tx.instant();
+}
+
 /// 输入框内容变化：旧译文和旧词条立刻作废，等下一次回车再查。
 pub fn on_input_changed(state: &mut State, tx: &mut Tx) {
     state.invalidate_results();
     tx.instant();
 }
 
-/// 把一句译文拆成可查的英文单词：去掉标点、转小写、去重并保持出现顺序。
+/// 纯规则拆词：去掉标点、转小写、去重并保持出现顺序。
 ///
-/// 只保留纯字母（允许连字符和撇号），数字和符号直接跳过。
+/// 只保留纯字母（允许连字符和撇号），数字和符号直接跳过。模型拆词不可用时用它兜底。
 pub fn split_words(text: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     for raw in text.split_whitespace() {
@@ -604,6 +675,34 @@ pub fn split_words(text: &str) -> Vec<String> {
         }
     }
     words
+}
+
+/// 拆词时要用到的模型设置；和翻译任务保持一致，复用同一个已加载模型。
+#[derive(Clone, Debug)]
+struct SplitConfig {
+    model_setting: String,
+    model_config_dir: String,
+    runtime: ModelRuntime,
+}
+
+/// 拆词优先用模型：模型按语义切分，能正确处理连写、缩写和特殊标点。
+///
+/// 模型未就绪、推理失败或一个词都没拆出来时，退回纯规则拆分，保证查词功能不会因此消失。
+fn split_words_for_lookup(
+    text: &str,
+    config: &SplitConfig,
+    cache: &Arc<Mutex<model::ModelCache>>,
+) -> Vec<String> {
+    match model::split_words(
+        &config.model_setting,
+        &config.model_config_dir,
+        config.runtime,
+        text,
+        cache,
+    ) {
+        Ok(words) if !words.is_empty() => words,
+        _ => split_words(text),
+    }
 }
 
 /// 依次查一组单词：查到的按顺序收好，词库没有的记进 `missing`。
@@ -663,6 +762,12 @@ fn start_model_translation(state: &mut State, source: String, direction: Directi
         runtime: state.settings.model_runtime,
         prompt_file: settings::prompt_file_path(),
     };
+    // 拆词用同一份模型设置，在后台线程里复用刚加载好的模型。
+    let model_split = SplitConfig {
+        model_setting: job.model_setting.clone(),
+        model_config_dir: job.model_config_dir.clone(),
+        runtime: job.runtime,
+    };
     state.translate_status = TranslateStatus::Loading { direction };
     state.dict_status = DictStatus::Hidden;
     let generation = state.begin_generation();
@@ -683,8 +788,8 @@ fn start_model_translation(state: &mut State, source: String, direction: Directi
         let words = match &outcome {
             // 英文转中文时查原句里的单词；中文转英文时查译文里的单词。
             Ok(translation) => match &english_source {
-                Some(text) => split_words(text),
-                None => split_words(&translation.text),
+                Some(text) => split_words_for_lookup(text, &model_split, &cache),
+                None => split_words_for_lookup(&translation.text, &model_split, &cache),
             },
             Err(_) => Vec::new(),
         };
@@ -1033,6 +1138,44 @@ mod tests {
         state.set_model_runtime(ModelRuntime::Auto);
         assert_eq!(state.status, Status::None);
         assert!(!config_file.exists());
+    }
+
+    #[test]
+    fn auto_start_writes_and_removes_the_startup_launcher() {
+        let dir = TempDir::new("auto-start");
+        let config_file = dir.path().join("glossaConfig.toml");
+        let mut state = state_for_test(config_file.clone());
+        state.startup_dir = Some(dir.path().join("Startup"));
+        let startup_dir = state.startup_dir.clone().expect("startup dir");
+
+        state.set_auto_start(true);
+        assert!(state.settings.auto_start);
+        assert!(autostart::is_enabled_in(&startup_dir));
+        assert_eq!(state.status, Status::Info("已开启开机自启".to_owned()));
+        assert!(settings::load(&config_file).expect("reload").auto_start);
+        let script =
+            std::fs::read_to_string(autostart::launcher_path(&startup_dir)).expect("read launcher");
+        assert!(script.contains("glossa"), "{script}");
+
+        state.set_auto_start(false);
+        assert!(!state.settings.auto_start);
+        assert!(!autostart::is_enabled_in(&startup_dir));
+        assert_eq!(state.status, Status::Info("已关闭开机自启".to_owned()));
+        assert!(!settings::load(&config_file).expect("reload").auto_start);
+    }
+
+    #[test]
+    fn auto_start_failure_keeps_the_setting_unchanged() {
+        let dir = TempDir::new("auto-start-failure");
+        let mut state = state_for_test(dir.path().join("glossaConfig.toml"));
+        state.startup_dir = None;
+
+        state.set_auto_start(true);
+        assert!(!state.settings.auto_start);
+        match &state.status {
+            Status::Error(message) => assert!(message.contains("启动文件夹"), "{message}"),
+            other => panic!("expected an error, got {other:?}"),
+        }
     }
 
     #[test]

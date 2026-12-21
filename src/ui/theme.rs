@@ -4,13 +4,17 @@ use rune::tok::{TextStyle, Theme, accent as tok_accent, theme as tok_theme};
 use rune::{Color, oklch};
 
 pub const TITLEBAR_HEIGHT: f32 = 40.0;
-pub const SIDEBAR_WIDTH: f32 = 164.0;
 pub const CONTENT_MARGIN: f32 = 10.0;
 pub const CONTENT_PADDING_X: f32 = 24.0;
 pub const BUTTON_HEIGHT: f32 = 30.0;
 pub const FIELD_HEIGHT: f32 = 32.0;
 /// 设置页“运行模型”选择框的宽度。
 pub const RUNTIME_SELECT_WIDTH: f32 = 150.0;
+/// 设置页滑动开关的轨道尺寸、滑块尺寸和轨道内边距。
+pub const SWITCH_WIDTH: f32 = 38.0;
+pub const SWITCH_HEIGHT: f32 = 22.0;
+pub const SWITCH_KNOB_SIZE: f32 = 18.0;
+pub const SWITCH_INSET: f32 = 2.0;
 /// 翻译窗口的初始尺寸与最小尺寸。
 pub const TRANSLATE_WINDOW_SIZE: (f32, f32) = (470.0, 420.0);
 pub const TRANSLATE_WINDOW_MIN_SIZE: (f32, f32) = (360.0, 300.0);
@@ -23,7 +27,6 @@ pub const INFO_LINE_HEIGHT: f32 = 18.0;
 /// 词典面板里每个词性分组之间的间距。
 pub const DICT_GROUP_GAP: f32 = 10.0;
 
-pub const PAGE_TITLE: TextStyle = TextStyle::new(22.0, 600.0);
 pub const ROW_TITLE: TextStyle = TextStyle::new(14.0, 500.0);
 pub const ROW_DESC: TextStyle = TextStyle::new(12.0, 400.0);
 /// 词典面板里的词头。
@@ -42,7 +45,6 @@ pub const FIELD_TEXT: TextStyle = TextStyle::new(12.0, 400.0);
 pub const BUTTON_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
 pub const SHORTCUT_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
 pub const TITLE_TEXT: TextStyle = TextStyle::new(13.0, 600.0);
-pub const NAV_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
 pub const APP_MARK_TEXT: TextStyle = TextStyle::new(12.0, 700.0);
 pub const INPUT_TEXT: TextStyle = TextStyle::new(14.0, 400.0);
 pub const RESULT_TEXT: TextStyle = TextStyle::new(16.0, 400.0);

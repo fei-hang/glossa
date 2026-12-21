@@ -37,8 +37,11 @@ Glossa 是一个 Windows 桌面翻译工具：自带本地 GGUF 模型和 8 万�
 | --- | --- |
 | `Ctrl + Alt + Q` | 打开翻译窗口（快捷键可在设置页改） |
 | 输入单个英文单词 | 查离线词典：音标、词性、中文释义、词形变化、近反义词 |
+| 点击词条右侧的喇叭 | 用 Windows 自带 TTS 朗读该单词（美式英语） |
+| 点击译文右侧的喇叭 | 朗读译文；中文用中文语音，英文用美式英语语音 |
 | 输入句子 | 交给本地模型翻译，自动判断中译英或英译中 |
 | 关闭主窗口 | 程序留在托盘，从托盘菜单重新打开或退出 |
+| 设置页打开「开机自启」 | 登录 Windows 后自动启动 Glossa；启动脚本放在用户启动文件夹，不写注册表 |
 
 ### 命令行
 
@@ -72,6 +75,7 @@ glossa.exe -- "set"
 glossa.exe set list
 glossa.exe set model_runtime=cpu
 glossa.exe set translate_shortcut=ctrl+alt+q
+glossa.exe set auto_start=true
 ```
 
 退出码：`0` 成功，`1` 运行失败（模型加载、推理、读配置出错），`2` 用法或取值错误。
@@ -86,6 +90,7 @@ glossa.exe set translate_shortcut=ctrl+alt+q
 | `model_config_dir` | 路径 | 同级 `modelConfig` | 外部配置目录；为空时用 GGUF 内嵌的配置、tokenizer 和聊天模板 |
 | `model_runtime` | `auto` / `cpu` / `gpu` | `auto` | `auto` 先试 GPU，失败回退 CPU |
 | `translate_shortcut` | 快捷键 | `ctrl+alt+q` | 打开翻译窗口的全局快捷键 |
+| `auto_start` | `true` / `false` | `false` | 开机自启；登录 Windows 后自动启动 Glossa（用户启动文件夹里的 `Glossa.cmd`） |
 | `config_file` | 路径 | 同级 `glossaConfig.toml` | 切换配置文件位置，当前设置会一起写过去 |
 
 同级的 `translatePrompt.txt` 是提示词模板，必须同时包含 `{target}` 和 `{source}`；文件缺失时用内置模板，内容不合法时报错。

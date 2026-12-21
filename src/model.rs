@@ -24,6 +24,15 @@ const MAX_TRANSLATION_TOKENS: usize = 1024;
 const DEFAULT_PROMPT: &str = "Translate into {target}. No explanation.\n\n{source}";
 /// 仅数字方向追加的一句指令，插在原文之前；放在原文之后会被模型当成待译内容。
 const NUMBER_HINT: &str = "Write this number out in English words.";
+/// 拆词提示词：要求模型把英文句子还原成独立单词，一行一个，便于按行解析。
+///
+/// 规则拆分遇到连写、特殊标点、所有格缩写时会切错（例如 `well-known`、`don't`、
+/// `U.S.A.`），改让模型按语义还原，再用离线词典逐个查。
+const SPLIT_PROMPT: &str = "List every English word in the text below separately, one per line. \
+Keep each word in its original form and drop punctuation. Output only the words, no numbering, \
+no explanation.\n\n{source}";
+/// 拆词最多生成的 token 数；句子再长也不该超过这个量级。
+const MAX_SPLIT_TOKENS: usize = 512;
 /// 模板里必须出现的两个占位符：目标语言和待翻译文本。
 const TARGET_PLACEHOLDER: &str = "{target}";
 const SOURCE_PLACEHOLDER: &str = "{source}";
@@ -414,6 +423,109 @@ fn generate(loaded: &LoadedModel, job: &TranslateJob) -> Result<String, String> 
     Ok(text)
 }
 
+/// 用模型把一段英文拆成独立单词；失败时返回原因，由调用方回退到规则拆分。
+///
+/// 拆词和翻译共用同一个已加载模型：只有模型已经就绪时才会真正调用，
+/// 因此这里不会为了拆词额外触发一次模型加载。
+pub fn split_words(
+    model_setting: &str,
+    model_config_dir: &str,
+    runtime: ModelRuntime,
+    text: &str,
+    cache: &Arc<Mutex<ModelCache>>,
+) -> Result<Vec<String>, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let path = resolve_model_path(model_setting)?;
+    let mut last_error = String::from("模型尚未加载");
+    for &backend in backend_order(runtime) {
+        // 只在已经加载好的后端上拆词，避免为拆词额外加载一次模型。
+        let already_ready = {
+            let guard = cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard
+                .loaded
+                .as_ref()
+                .is_some_and(|loaded| loaded.backend == backend && loaded.path == path)
+        };
+        if !already_ready {
+            continue;
+        }
+        let prompt = SPLIT_PROMPT.replace(SOURCE_PLACEHOLDER, trimmed);
+        let attempt = catch_unwind(AssertUnwindSafe(|| {
+            split_on(&path, model_config_dir, backend, &prompt, cache)
+        }));
+        match attempt {
+            Ok(Ok(words)) => return Ok(words),
+            Ok(Err(message)) => last_error = message,
+            Err(_) => last_error = format!("{} 拆词时发生异常", backend.label()),
+        }
+    }
+    Err(last_error)
+}
+
+fn split_on(
+    path: &Path,
+    model_config_dir: &str,
+    backend: Backend,
+    prompt: &str,
+    cache: &Arc<Mutex<ModelCache>>,
+) -> Result<Vec<String>, String> {
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let loaded = ensure_loaded(&mut guard, path, model_config_dir, backend)?;
+    let request = RequestBuilder::new()
+        .add_message(TextMessageRole::User, prompt)
+        .set_deterministic_sampler()
+        .set_sampler_max_len(MAX_SPLIT_TOKENS);
+    let response = loaded
+        .runtime
+        .block_on(loaded.model.send_chat_request(request))
+        .map_err(|error| format!("拆词推理失败：{error:#}"))?;
+    let text = response
+        .choices
+        .into_iter()
+        .next()
+        .and_then(|choice| choice.message.content)
+        .unwrap_or_default();
+    Ok(clean_split_output(&text))
+}
+
+/// 把模型输出整理成单词列表：一行一个，去掉编号和标点，转小写去重，保持顺序。
+pub fn clean_split_output(text: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        // 模型可能给出「1. word」这种带编号的行，先剥掉行首编号。
+        let line = raw.trim();
+        let without_index = match line.split_once('.') {
+            Some((head, rest))
+                if !head.is_empty() && head.chars().all(|ch| ch.is_ascii_digit()) =>
+            {
+                rest
+            }
+            _ => line,
+        };
+        for token in without_index.split_whitespace() {
+            let cleaned: String = token
+                .chars()
+                .filter(|ch| ch.is_ascii_alphabetic() || *ch == '-' || *ch == '\'')
+                .collect();
+            let word = cleaned.trim_matches(['-', '\'']).to_lowercase();
+            if word.is_empty() {
+                continue;
+            }
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+    }
+    words
+}
+
 /// 读出提示词模板并填入目标语言与原文。
 ///
 /// 模板文件不存在时退回内置模板；文件存在但内容不合法时报错，避免用户改坏了提示词却
@@ -501,6 +613,40 @@ mod tests {
         assert_eq!(Direction::EnToZh.label(), "英文 → 中文");
         assert_eq!(Direction::ZhToEn.label(), "中文 → 英文");
         assert_eq!(Direction::NumberToEn.label(), "数字 → 英文");
+    }
+
+    #[test]
+    fn split_output_cleans_numbers_punctuation_and_case() {
+        // 模型可能带编号、大小写混杂、重复词，甚至夹着标点。
+        let words =
+            clean_split_output("1. The\n2. weather\n3. is, very nice!\n4. weather\n5. don't");
+        assert_eq!(words, vec!["the", "weather", "is", "very", "nice", "don't"]);
+    }
+
+    #[test]
+    fn split_output_keeps_single_quotes_and_hyphens_inside_words() {
+        // 连字符和撇号属于词内字符；首尾的这类符号要去掉。
+        assert_eq!(
+            clean_split_output("- well-known -\n- mother-in-law's"),
+            vec!["well-known", "mother-in-law's"]
+        );
+    }
+
+    #[test]
+    fn split_output_ignores_symbols_and_blank_lines() {
+        assert!(clean_split_output("").is_empty());
+        assert!(clean_split_output("--\n__\n\n!!!").is_empty());
+        // 中文字符不是英文单词，拆词结果里不能出现。
+        assert!(clean_split_output("今天天气很好").is_empty());
+    }
+
+    #[test]
+    fn split_prompt_embeds_the_source_text() {
+        let prompt = SPLIT_PROMPT.replace(SOURCE_PLACEHOLDER, "it's well-known");
+        assert!(prompt.contains("it's well-known"));
+        assert!(!prompt.contains(SOURCE_PLACEHOLDER));
+        // 拆词提示词不该混入翻译方向的措辞。
+        assert!(!prompt.contains(TARGET_PLACEHOLDER));
     }
 
     #[test]

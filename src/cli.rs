@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::autostart;
 use crate::model::{self, TranslateJob};
 use crate::settings::{self, ModelRuntime, Settings};
 use crate::shortcut;
@@ -14,7 +15,7 @@ const EXIT_USAGE: u8 = 2;
 
 const SETTING_GROUP_GENERAL: &str = "常规";
 const SETTING_KEYS: &str =
-    "model_file、model_config_dir、model_runtime、translate_shortcut、config_file";
+    "model_file、model_config_dir、model_runtime、translate_shortcut、auto_start、config_file";
 
 const HELP: &str = "\
 Glossa 命令行（本地翻译）
@@ -32,6 +33,7 @@ Glossa 命令行（本地翻译）
   model_config_dir     模型配置文件夹
   model_runtime        运行设备：auto、cpu 或 gpu
   translate_shortcut   全局快捷键，例如 ctrl+alt+q
+  auto_start           开机自启：true 或 false
   config_file          Glossa 配置文件位置
 
 说明：翻译结果写入 stdout，错误写入 stderr。
@@ -176,10 +178,22 @@ fn set_command(args: &[String]) -> Result<(), CliError> {
     let config_file = settings::load_config_location(&default_config);
     let mut current = settings::load(&config_file)
         .map_err(|error| CliError::Failure(format!("读取配置失败：{error}")))?;
+    let previous = current.clone();
     match validate_setting(&mut current, key, value)? {
         SettingChange::Settings => {
             settings::save(&config_file, &current)
                 .map_err(|error| CliError::Failure(format!("保存设置失败：{error}")))?;
+            if key == "auto_start"
+                && let Err(error) = autostart::set_enabled(current.auto_start)
+            {
+                let _ = settings::save(&config_file, &previous);
+                let action = if current.auto_start {
+                    "开启"
+                } else {
+                    "关闭"
+                };
+                return Err(CliError::Failure(format!("无法{action}开机自启：{error}")));
+            }
             println!("已设置 {key} = {}", setting_value(&current, key)?);
         }
         SettingChange::ConfigFile(path) => {
@@ -262,6 +276,17 @@ fn validate_setting(
                 .map_err(|error| CliError::Usage(shortcut::describe_invalid(&chord, &error)))?;
             settings.translate_shortcut = chord.to_string();
         }
+        "auto_start" => {
+            settings.auto_start = match value.to_ascii_lowercase().as_str() {
+                "true" => true,
+                "false" => false,
+                _ => {
+                    return Err(CliError::Usage(
+                        "字段 auto_start 必须是 true 或 false".to_owned(),
+                    ));
+                }
+            };
+        }
         "config_file" => {
             let path = absolute_path(value)?;
             if path.is_dir() {
@@ -297,6 +322,7 @@ fn setting_value(settings: &Settings, key: &str) -> Result<String, CliError> {
         "model_config_dir" => Ok(settings.model_config_dir.clone()),
         "model_runtime" => Ok(settings.model_runtime.key().to_owned()),
         "translate_shortcut" => Ok(settings.translate_shortcut.clone()),
+        "auto_start" => Ok(settings.auto_start.to_string()),
         _ => Err(CliError::Failure(format!("内部错误：未知设置键 {key}"))),
     }
 }
@@ -324,6 +350,12 @@ fn render_settings_list(settings: &Settings, config_file: &Path) -> String {
         &settings.translate_shortcut,
         "打开翻译窗口快捷键",
     );
+    push_setting(
+        &mut text,
+        "auto_start",
+        &settings.auto_start.to_string(),
+        "开机自启",
+    );
     let config_text = config_file.display().to_string();
     push_setting(&mut text, "config_file", &config_text, "配置文件位置");
     text
@@ -350,6 +382,7 @@ mod tests {
             model_config_dir: "D:\\models\\modelConfig".to_owned(),
             translate_shortcut: "ctrl+alt+t".to_owned(),
             model_runtime: ModelRuntime::Cpu,
+            auto_start: false,
         }
     }
 
@@ -396,6 +429,7 @@ mod tests {
             text.contains("  translate_shortcut = ctrl+alt+t  # 打开翻译窗口快捷键"),
             "{text}"
         );
+        assert!(text.contains("  auto_start = false  # 开机自启"), "{text}");
         assert!(
             text.contains("  config_file = D:\\cfg\\glossaConfig.toml  # 配置文件位置"),
             "{text}"
@@ -425,6 +459,10 @@ mod tests {
         assert_eq!(settings.model_runtime, ModelRuntime::Cpu);
         validate_setting(&mut settings, "translate_shortcut", "Ctrl+F").expect("shortcut");
         assert_eq!(settings.translate_shortcut, "ctrl+f");
+        validate_setting(&mut settings, "auto_start", "TRUE").expect("auto start");
+        assert!(settings.auto_start);
+        validate_setting(&mut settings, "auto_start", "false").expect("auto start off");
+        assert!(!settings.auto_start);
     }
 
     #[test]
@@ -434,6 +472,7 @@ mod tests {
         assert!(validate_setting(&mut settings, "unknown", "x").is_err());
         assert!(validate_setting(&mut settings, "model_runtime", "tpu").is_err());
         assert!(validate_setting(&mut settings, "translate_shortcut", "ctrl+alt+q+x").is_err());
+        assert!(validate_setting(&mut settings, "auto_start", "maybe").is_err());
         let missing = temp.path().join("missing.gguf");
         assert!(
             validate_setting(&mut settings, "model_file", &missing.display().to_string()).is_err()

@@ -18,6 +18,7 @@ src/
   main.rs            入口：分发 CLI 与 GUI，注册图标资源、单实例、托盘
   cli.rs             命令行：翻译、set list、set <键>=<值>
   app.rs             应用状态与事件处理
+  autostart.rs       开机自启：用户启动文件夹里的启动脚本
   icon.rs            应用图标（托盘、任务栏、exe 共用）
   model.rs           模型加载与推理，只通过 mistral.rs
   dictionary.rs      离线词典查询

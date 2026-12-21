@@ -2,6 +2,7 @@
 
 pub mod dict_panel;
 pub mod settings_page;
+pub mod speak_button;
 pub mod theme;
 pub mod titlebar;
 pub mod translate_window;

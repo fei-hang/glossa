@@ -6,7 +6,8 @@ description = "用本地模型做翻译和词典查询的 Windows 桌面程序"
 license = "MIT"
 
 [dependencies]
-rune = { path = "../rune/crates/rune", features = ["native-file-dialog"] }
+# speech：用 Windows 自带的 SAPI 5 朗读单词和译文，不引入额外依赖。
+rune = { path = "../rune/crates/rune", features = ["native-file-dialog", "speech"] }
 # mistral.rs master（commit 3de766de0d2742f8362eef532d76f2be354bf9aa）含 hunyuan-dense 支持。
 # 启用 CUDA 以使用 NVIDIA GPU；仍不启用 cudnn、flash-attn、nccl、cutile、mkl 等额外 feature。
 mistralrs = { path = "../mistral.rs/mistralrs", features = ["cuda"] }
