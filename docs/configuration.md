@@ -73,7 +73,7 @@ lexicon-us-en.txt
 lexicon-zh.txt
 ```
 
-可选的 `dict/`、`espeak-ng-data/`、`date-zh.fst`、`phone-zh.fst`、`number-zh.fst` 也会在存在时一并使用。英文用美式英语音色，中文按模型版本自动选择中文音色。模型首次加载后常驻内存，切换模型文件夹后下次朗读时重新加载。
+可选的 `dict/`、`date-zh.fst`、`phone-zh.fst`、`number-zh.fst` 也会在存在时一并使用。英文用美式英语音色，中文按模型版本自动选择中文音色。模型首次加载后常驻内存，切换模型文件夹后下次朗读时重新加载。
 
 模型文件可取自 [sherpa-onnx 的 tts-models 发布页](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)（`kokoro-multi-lang-v1_1` 或 `kokoro-int8-multi-lang-v1_1`）；GitHub 下载不可用时可用 [ModelScope 上的 int8 镜像](https://www.modelscope.cn/models/iceCream2025/kokoro-multi-lang)。
 

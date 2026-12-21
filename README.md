@@ -107,7 +107,7 @@ glossa.exe set tts_model_dir="D:\Tools\Glossa"
 | `glossa.exe` | 主程序，图形界面和命令行都在里面 |
 | `cublas64_13.dll`、`cublasLt64_13.dll`、`curand64_10.dll` | CUDA 运行库；三个缺一不可，缺任意一个程序直接起不来 |
 | `sherpa-onnx-c-api.dll`、`onnxruntime.dll` | sherpa-onnx 运行库；主程序链接了它们，缺任一程序无法启动 |
-| `model.onnx` / `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-*.txt`、`espeak-ng-data/`、`dict/` | Kokoro-82M 模型文件；默认放 exe 同目录，也可用 `tts_model_dir` 指定其它目录 |
+| `model.onnx` / `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt`、`dict/` | Kokoro-82M 模型文件；默认放 exe 同目录，也可用 `tts_model_dir` 指定其它目录 |
 | `openDictionary.sqlite` | 离线词典（Open Dictionary v2.0，数据 CC BY-SA 4.0） |
 | `*.gguf` | 本地模型，需自备 |
 | `glossaConfig.toml`、`translatePrompt.txt` | 设置与提示词模板 |
